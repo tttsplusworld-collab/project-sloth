@@ -4,6 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Monkey Mayhem VR</title>
+  <script>
+  // shows any error in a red box, so we can fix it
+  window.addEventListener('error', e => {
+    const box = document.createElement('div');
+    box.style.cssText = 'position:fixed;left:10px;bottom:10px;right:10px;z-index:9999;background:#B00020;color:#fff;padding:10px;font:16px sans-serif';
+    box.textContent = 'ERROR: ' + (e.message || 'could not load ' + e.target.src) + ' (line ' + (e.lineno || '?') + ')';
+    document.documentElement.appendChild(box);
+  }, true);
+  </script>
   <!-- A-Frame: the free library that draws 3D and handles VR -->
   <script src="https://aframe.io/releases/1.7.1/aframe.min.js"></script>
 
@@ -659,8 +668,8 @@
   </script>
 </head>
 <body>
-  <div style="position:fixed;top:10px;left:10px;z-index:10;background:#000;color:#fff;padding:8px;font:bold 20px sans-serif">VERSION 15</div>
-  <a-scene loading-screen="enabled: false" fog="type: exponential; color: #A9C9C4; density: 0.028">
+  <div style="position:fixed;top:10px;left:10px;z-index:10;background:#000;color:#fff;padding:8px;font:bold 20px sans-serif">VERSION 16</div>
+  <a-scene fog="type: exponential; color: #A9C9C4; density: 0.028">
 
     <!-- COLORS: change these to recolor your monkey -->
     <a-assets>
@@ -719,7 +728,7 @@
     <a-light type="hemisphere" color="#E8F4FF" ground-color="#4A5A30" intensity="1"></a-light>
     <a-light type="directional" intensity="0.8" position="1 3 2"></a-light>
 
-    <a-text value="VERSION 15" position="0 2.4 -3" align="center" color="#000000" width="6"></a-text>
+    <a-text value="VERSION 16" position="0 2.4 -3" align="center" color="#000000" width="6"></a-text>
 
     <!-- THE JUNGLE -->
     <a-entity jungle-map></a-entity>
