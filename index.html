@@ -26,12 +26,20 @@
       };
 
       // Trees: add more by adding [x, z] pairs
-      [[-4,-4], [4,-5], [-6,2], [6,3], [0,-8], [-3,7], [5,9], [-9,-7], [9,-2]]
+      [[-4,-4], [4,-5], [-6,2], [6,3], [0,-8], [-3,7], [5,9], [-9,-7], [9,-2],
+       [15,12], [-16,10], [18,-14], [-14,-18], [3,-21], [-23,-3],
+       [23,4], [-8,22], [12,23], [-22,19], [22,-23], [-24,-22]]
       .forEach(([x, z]) => {
         block(x, 2, z, 0.7, 4, 0.7, '#6B4226');
         add('a-sphere', { position: `${x} 4.6 ${z}`, radius: 1.6, color: '#2E7D32',
           'segments-width': 10, 'segments-height': 8 });
       });
+
+      // Walls around the map (x, y, z, width, height, depth)
+      block(0, 3, -30, 61, 6, 1, '#4E5D3A');
+      block(0, 3,  30, 61, 6, 1, '#4E5D3A');
+      block(-30, 3, 0, 1, 6, 59, '#4E5D3A');
+      block( 30, 3, 0, 1, 6, 59, '#4E5D3A');
 
       // Wooden steps up to a platform
       block(2.5, 0.2, 1,    1.2, 0.4, 1.2, '#A1743F');
@@ -62,7 +70,7 @@
 
       // SETTINGS you can change
       this.floor = -0.7;     // makes you monkey-height
-      this.handSize = 0.08;
+      this.handSize = 0.06;
       this.gravity = 9.8;
       this.maxSpeed = 6;
 
@@ -108,7 +116,8 @@
       // 1. Planted hands move your body
       this.hands.forEach(h => {
         const p = h.el.object3D.position;
-        if (climbing ? h.grabbed : h.touching) {
+        // A hand that is lifting lets go, so it can't drag you
+        if (climbing ? h.grabbed : (h.touching && p.y - h.last.y < 0.004)) {
           move.add(h.last).sub(p);
           count++;
         }
@@ -128,20 +137,23 @@
       this.hands.forEach(h => {
         const p = h.el.object3D.position;
         h.touching = false;
+        let near = false;   // close enough to grab
         if (p.lengthSq() === 0) return;   // controller not found yet
 
         const world = rig.clone().add(p);
         const depth = this.handSize - world.y;
-        if (depth >= -0.01) h.touching = true;
+        if (depth >= -0.01) h.touching = near = true;
         if (depth > 0) { rig.y += depth; world.y += depth; }
 
         SOLIDS.forEach(box => {
           const out = this.pushOut(world, this.handSize, box);
           if (out) { rig.add(out); world.add(out); }
-          if (box.distanceToPoint(world) <= this.handSize + 0.04) h.touching = true;
+          const gap = box.distanceToPoint(world) - this.handSize;
+          if (gap <= 0.01) h.touching = true;
+          if (gap <= 0.06) near = true;
         });
 
-        h.grabbed = h.grip && (h.grabbed || h.touching);
+        h.grabbed = h.grip && (h.grabbed || near);
       });
 
       // Remember your speed so you can leap
@@ -171,8 +183,8 @@
       if (rig.y <= ground + this.floor) {
         rig.y = ground + this.floor;
         this.velocity.y = Math.max(0, this.velocity.y);
-        this.velocity.x *= 0.85;
-        this.velocity.z *= 0.85;
+        this.velocity.x *= 0.93;
+        this.velocity.z *= 0.93;
       }
     }
   });
@@ -195,12 +207,12 @@
         const hand = this.el.querySelector(id);
         // Four fingers
         [-0.054, -0.018, 0.018, 0.054].forEach(y => {
-          make(hand, 'a-cylinder', { mixin: 'skin', radius: 0.016, height: 0.1,
+          make(hand, 'a-cylinder', { mixin: 'skin', radius: 0.012, height: 0.1,
             position: `0 ${y} -0.11`, rotation: '90 0 0' });
-          make(hand, 'a-sphere', { mixin: 'skin', radius: 0.016, position: `0 ${y} -0.16` });
+          make(hand, 'a-sphere', { mixin: 'skin', radius: 0.012, position: `0 ${y} -0.16` });
         });
         // Thumb
-        make(hand, 'a-cylinder', { mixin: 'skin', radius: 0.02, height: 0.08,
+        make(hand, 'a-cylinder', { mixin: 'skin', radius: 0.014, height: 0.08,
           position: `${-side * 0.05} 0.06 -0.06`, rotation: `60 ${side * 25} 0` });
         const arm = make(this.body, 'a-cylinder', { mixin: 'fur', radius: 0.05, height: 1 });
         return { hand, arm, side };
@@ -281,7 +293,7 @@
     </a-entity>
 
     <!-- WORLD: ground, sky and lights -->
-    <a-plane position="0 0 0" rotation="-90 0 0" width="40" height="40" color="#3E7D3A"></a-plane>
+    <a-plane position="0 0 0" rotation="-90 0 0" width="62" height="62" color="#3E7D3A"></a-plane>
     <a-sky color="#8FD3F4"></a-sky>
     <a-light type="ambient" intensity="0.6"></a-light>
     <a-light type="directional" intensity="0.8" position="1 3 2"></a-light>
@@ -294,10 +306,10 @@
       <a-entity camera look-controls wasd-controls position="0 1.6 0"></a-entity>
 
       <a-entity id="leftHand" meta-touch-controls="hand: left; model: false">
-        <a-sphere mixin="skin" radius="0.08"></a-sphere>
+        <a-sphere mixin="skin" radius="0.055" scale="0.5 1.25 1.1"></a-sphere>
       </a-entity>
       <a-entity id="rightHand" meta-touch-controls="hand: right; model: false">
-        <a-sphere mixin="skin" radius="0.08"></a-sphere>
+        <a-sphere mixin="skin" radius="0.055" scale="0.5 1.25 1.1"></a-sphere>
       </a-entity>
     </a-entity>
 
