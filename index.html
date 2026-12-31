@@ -281,11 +281,20 @@
       this.arms = [['#leftHand', -1], ['#rightHand', 1]].map(([id, side]) => {
         const hand = this.el.querySelector(id);
         // Four fingers
+        const curl = [];
         [-0.03, -0.01, 0.01, 0.03].forEach(y => {
-          make(hand, 'a-cylinder', { mixin: 'skin', radius: 0.007, height: 0.08,
+          const bone = make(hand, 'a-cylinder', { mixin: 'skin', radius: 0.007, height: 0.08,
             position: `0 ${y} -0.07`, rotation: '90 0 0' });
-          make(hand, 'a-sphere', { mixin: 'skin', radius: 0.007, position: `0 ${y} -0.11` });
+          const tip = make(hand, 'a-sphere', { mixin: 'skin', radius: 0.007, position: `0 ${y} -0.11` });
+          if (y < 0.02) curl.push({ bone, tip, y });
         });
+        const point = on => curl.forEach(f => {
+          f.bone.object3D.position.z = on ? -0.04 : -0.07;
+          f.bone.object3D.scale.y = on ? 0.3 : 1;
+          f.tip.object3D.position.z = on ? -0.052 : -0.11;
+        });
+        hand.addEventListener('gripdown', () => point(true));
+        hand.addEventListener('gripup', () => point(false));
         // Thumb
         make(hand, 'a-cylinder', { mixin: 'skin', radius: 0.009, height: 0.06,
           position: `${-side * 0.025} 0.04 -0.04`, rotation: `60 ${side * 25} 0` });
@@ -340,7 +349,7 @@
       const move = () => rig.components['arm-movement'];
       this.on = { stick: false, fly: false, speed: false, moon: false, night: false };
       this.items = [['fly', 'Fly (hold right trigger)'], ['speed', 'Super speed'],
-                    ['moon', 'Moon gravity'], ['night', 'Night mode'], ['home', 'Go to start'], ['stick', 'Ban stick'], ['unban', 'Unban all'], ['tp', 'Teleport']];
+                    ['moon', 'Moon gravity'], ['night', 'Night mode'], ['home', 'Go to start'], ['stick', 'Ban stick'], ['unban', 'Unban all'], ['mall', 'Go to Mall']];
       this.pick = 0;
       this.open = false;
       this.trigger = false;
@@ -375,10 +384,10 @@
         width: 2.5, side: 'double', visible: false });
       // OWNER badge on your chest
       const badge = make(rig.components['monkey-body'].chest, 'a-entity',
-        { position: '0 0.25 -0.1', rotation: '-90 0 0' });
-      make(badge, 'a-circle', { radius: 0.07, color: '#FFD700', shader: 'flat' });
+        { position: '0 0.08 -0.2', rotation: '-50 180 0' });
+      make(badge, 'a-plane', { width: 0.13, height: 0.13, color: '#FFD700', shader: 'flat' });
       make(badge, 'a-text', { value: 'OWNER', align: 'center', color: '#000000',
-        width: 0.55, position: '0 0 0.005' });
+        width: 0.7, position: '0 0 0.005' });
       // Ban stick in your right hand
       this.stick = make(rig.querySelector('#rightHand'), 'a-entity', { visible: false });
       make(this.stick, 'a-cylinder', { radius: 0.015, height: 0.7, color: '#5A3D28',
@@ -389,7 +398,11 @@
 
       const use = () => {
         const key = this.items[this.pick][0];
-        if (key === 'tp') return;   // teleport comes later
+        if (key === 'mall') {
+          rig.object3D.position.set(103, move().floor, 0);
+          move().velocity.set(0, 0, 0);
+          return;
+        }
         if (key === 'unban') {
           scene.querySelector('#monkey').setAttribute('visible', true);
           this.banned.setAttribute('visible', false);
@@ -495,6 +508,13 @@
         } catch (e) {}
       };
 
+      // the TELEPORT button on the back wall
+      this.keys.push({ x: 4, y: 3.7, w: 0.27, h: 0.17, press: () => {
+        const move = rig.components['arm-movement'];
+        rig.object3D.position.set(103, move.floor, 0);
+        move.velocity.set(0, 0, 0);
+      } });
+
       [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ<'].forEach((c, i) => {
         key(0.32 + (i % 9) * 0.17, 4.08 - Math.floor(i / 9) * 0.19, c, '#444A52', () => {
           if (c === '<') name = name.slice(0, -1);
@@ -528,17 +548,118 @@
       ['#leftHand', '#rightHand'].forEach((id, i) => {
         const p = this.el.querySelector(id).object3D.position.clone().add(this.el.object3D.position);
         const hit = p.z < -28.52 && p.z > -28.85 && this.keys.find(k =>
-          Math.abs(p.x - k.x) < 0.08 && Math.abs(p.y - k.y) < 0.08);
+          Math.abs(p.x - k.x) < (k.w || 0.08) && Math.abs(p.y - k.y) < (k.h || 0.08));
         this.last = this.last || [];
         if (hit && hit !== this.last[i]) hit.press();
         this.last[i] = hit;
       });
     }
   });
+  // THE MALL: 10 shops, each with a mirror
+  AFRAME.registerComponent('mall', {
+    init: function () {
+      const scene = this.el.sceneEl;
+      const make = (tag, attrs) => {
+        const e = document.createElement(tag);
+        for (const k in attrs) e.setAttribute(k, attrs[k]);
+        scene.appendChild(e);
+        return e;
+      };
+      const solid = (x, y, z, w, h, d) => SOLIDS.push(new THREE.Box3().setFromCenterAndSize(
+        new THREE.Vector3(x, y, z), new THREE.Vector3(w, h, d)));
+      const block = (x, y, z, w, h, d, color) => {
+        make('a-box', { position: `${x} ${y} ${z}`, width: w, height: h, depth: d, color: color });
+        solid(x, y, z, w, h, d);
+      };
+
+      // Teleport button on the house's back wall (takes you to the mall)
+      make('a-box', { position: '4 3.7 -28.72', width: 0.5, height: 0.3, depth: 0.12, color: '#C62828' });
+      make('a-text', { position: '4 3.7 -28.65', value: 'TELEPORT', align: 'center', width: 1.6 });
+
+      make('a-plane', { position: '115 0.01 0', rotation: '-90 0 0', width: 31, height: 23, color: '#CFC8BC' });
+      block(99.8, 2, 0, 0.4, 4, 22, '#8D99A6');
+      block(130.2, 2, 0, 0.4, 4, 22, '#8D99A6');
+
+      const names = ['HATS', 'SHOES', 'TOYS', 'BANANAS', 'GAMES', 'MUSIC', 'PIZZA', 'BOOKS', 'PETS', 'SHIRTS'];
+      const colors = ['#E57373', '#64B5F6', '#81C784', '#FFD54F', '#BA68C8'];
+      names.forEach((name, i) => {
+        const x = 103 + (i % 5) * 6;
+        const side = i < 5 ? -1 : 1;
+        const color = colors[i % 5];
+        if (i % 5) block(x - 3, 2, side * 7, 0.2, 4, 8, '#ECEFF1');
+        // back wall with a mirror opening
+        block(x - 2, 2, side * 8, 2, 4, 0.2, color);
+        block(x + 2, 2, side * 8, 2, 4, 0.2, color);
+        block(x, 3.3, side * 8, 2, 1.4, 0.2, color);
+        block(x, 2, side * 11, 6, 4, 0.2, color);
+        solid(x, 1.3, side * 8, 2, 2.6, 0.1);
+        make('a-plane', { position: `${x} 1.3 ${side * 8}`, width: 2, height: 2.6,
+          material: 'color: #BFE6FF; opacity: 0.12; transparent: true; side: double' });
+        // counter and sign
+        block(x + 2, 0.3, side * 5, 1.2, 0.6, 1, '#8A6238');
+        make('a-text', { position: `${x} 3.2 ${side * 3}`, rotation: `0 ${side < 0 ? 0 : 180} 0`,
+          value: name, align: 'center', color: '#111111', width: 9, side: 'double' });
+      });
+    }
+  });
+
+  // MIRROR REFLECTION: a flipped copy of you behind the glass
+  AFRAME.registerComponent('reflection', {
+    init: function () {
+      this.pairs = [];
+      this.group = new THREE.Group();
+      this.el.sceneEl.object3D.add(this.group);
+      setTimeout(() => {
+        const head = this.el.querySelector('[camera]').object3D;
+        // a head, so your reflection has a face
+        this.head = new THREE.Group();
+        const ball = (r, color, x, y, z) => {
+          const m = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10),
+            new THREE.MeshLambertMaterial({ color }));
+          m.position.set(x, y, z);
+          this.head.add(m);
+        };
+        ball(0.15, '#2E2A28', 0, 0, 0.03);
+        ball(0.1, '#8A6F62', 0, -0.03, -0.08);
+        ball(0.02, '#000000', -0.04, 0.02, -0.17);
+        ball(0.02, '#000000', 0.04, 0.02, -0.17);
+        head.add(this.head);
+        this.head.visible = false;   // you don't see inside your own head
+
+        this.el.object3D.traverse(mesh => {
+          let inMenu = false;
+          for (let o = mesh; o; o = o.parent) if (o === head) inMenu = true;
+          if (mesh.isMesh && (!inMenu || mesh.parent === this.head)) {
+            const copy = new THREE.Mesh(mesh.geometry, mesh.material);
+            copy.matrixAutoUpdate = false;
+            copy.frustumCulled = false;
+            this.group.add(copy);
+            this.pairs.push([mesh, copy]);
+          }
+        });
+      }, 2000);
+    },
+
+    tick: function () {
+      const me = this.el.object3D.position;
+      this.group.visible = me.x > 99 && me.x < 131;
+      if (!this.group.visible) return;
+      const glass = me.z < 0 ? -8 : 8;
+      const flip = new THREE.Matrix4().makeScale(1, 1, -1).setPosition(0, 0, glass * 2);
+      this.pairs.forEach(([mesh, copy]) => {
+        copy.matrix.multiplyMatrices(flip, mesh.matrixWorld);
+        let show = true;
+        for (let o = mesh; o && o !== this.el.object3D; o = o.parent) {
+          if (o !== this.head && !o.visible) show = false;
+        }
+        copy.visible = show;
+      });
+    }
+  });
   </script>
 </head>
 <body>
-  <div style="position:fixed;top:10px;left:10px;z-index:10;background:#000;color:#fff;padding:8px;font:bold 20px sans-serif">VERSION 12</div>
+  <div style="position:fixed;top:10px;left:10px;z-index:10;background:#000;color:#fff;padding:8px;font:bold 20px sans-serif">VERSION 14</div>
   <a-scene fog="type: exponential; color: #A9C9C4; density: 0.028">
 
     <!-- COLORS: change these to recolor your monkey -->
@@ -598,13 +719,13 @@
     <a-light type="hemisphere" color="#E8F4FF" ground-color="#4A5A30" intensity="1"></a-light>
     <a-light type="directional" intensity="0.8" position="1 3 2"></a-light>
 
-    <a-text value="VERSION 12" position="0 2.4 -3" align="center" color="#000000" width="6"></a-text>
+    <a-text value="VERSION 14" position="0 2.4 -3" align="center" color="#000000" width="6"></a-text>
 
     <!-- THE JUNGLE -->
     <a-entity jungle-map></a-entity>
 
     <!-- YOU: arms in VR; WASD and drag on the Chromebook -->
-    <a-entity id="rig" arm-movement monkey-body mod-menu ape-computer>
+    <a-entity id="rig" arm-movement monkey-body mod-menu ape-computer mall reflection>
       <a-entity camera look-controls wasd-controls position="0 1.6 0"></a-entity>
 
       <a-entity id="leftHand" meta-touch-controls="hand: left; model: false">
