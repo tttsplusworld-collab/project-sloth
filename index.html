@@ -613,7 +613,7 @@
   });
 
   // MIRROR REFLECTION: a flipped copy of you behind the glass
-  AFRAME.registerComponent('reflection', {
+  AFRAME.registerComponent('ape-mirror', {
     init: function () {
       this.pairs = [];
       this.group = new THREE.Group();
@@ -668,7 +668,7 @@
   </script>
 </head>
 <body>
-  <div style="position:fixed;top:10px;left:10px;z-index:10;background:#000;color:#fff;padding:8px;font:bold 20px sans-serif">VERSION 16</div>
+  <div style="position:fixed;top:10px;left:10px;z-index:10;background:#000;color:#fff;padding:8px;font:bold 20px sans-serif">VERSION 17</div>
   <a-scene fog="type: exponential; color: #A9C9C4; density: 0.028">
 
     <!-- COLORS: change these to recolor your monkey -->
@@ -728,13 +728,13 @@
     <a-light type="hemisphere" color="#E8F4FF" ground-color="#4A5A30" intensity="1"></a-light>
     <a-light type="directional" intensity="0.8" position="1 3 2"></a-light>
 
-    <a-text value="VERSION 16" position="0 2.4 -3" align="center" color="#000000" width="6"></a-text>
+    <a-text value="VERSION 17" position="0 2.4 -3" align="center" color="#000000" width="6"></a-text>
 
     <!-- THE JUNGLE -->
     <a-entity jungle-map></a-entity>
 
     <!-- YOU: arms in VR; WASD and drag on the Chromebook -->
-    <a-entity id="rig" arm-movement monkey-body mod-menu ape-computer mall reflection>
+    <a-entity id="rig" arm-movement monkey-body mod-menu ape-computer mall ape-mirror>
       <a-entity camera look-controls wasd-controls position="0 1.6 0"></a-entity>
 
       <a-entity id="leftHand" meta-touch-controls="hand: left; model: false">
