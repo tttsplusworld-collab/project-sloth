@@ -283,9 +283,14 @@
       };
       this.body = make(this.el, 'a-entity', { visible: false });
       this.chest = make(this.body, 'a-entity', {});
-      make(this.chest, 'a-sphere', { mixin: 'fur', radius: 0.2, scale: '1.35 1.2 0.8' });
-      make(this.chest, 'a-sphere', { mixin: 'skin', radius: 0.13, scale: '1 1.2 0.4',
-        position: '0 -0.02 -0.13' });
+      make(this.chest, 'a-sphere', { mixin: 'fur', radius: 0.15, scale: '1 1.25 0.65' });
+      make(this.chest, 'a-sphere', { mixin: 'skin', radius: 0.095, scale: '1 1.2 0.4',
+        position: '0 -0.02 -0.095' });
+
+      [[-0.03, -0.128], [-0.075, -0.128], [-0.12, -0.115]].forEach(([y, z]) => {
+        [-0.028, 0.028].forEach(x => make(this.chest, 'a-sphere', { radius: 0.026,
+          scale: '1 0.8 0.5', position: `${x} ${y} ${z}`, material: 'color: #B59F7A' }));
+      });
 
       this.arms = [['#leftHand', -1], ['#rightHand', 1]].map(([id, side]) => {
         const hand = this.el.querySelector(id);
@@ -295,12 +300,15 @@
           const bone = make(hand, 'a-cylinder', { mixin: 'skin', radius: 0.007, height: 0.08,
             position: `0 ${y} -0.07`, rotation: '90 0 0' });
           const tip = make(hand, 'a-sphere', { mixin: 'skin', radius: 0.007, position: `0 ${y} -0.11` });
-          if (y < 0.02) curl.push({ bone, tip, y });
+          const claw = make(hand, 'a-cone', { 'radius-bottom': 0.007, 'radius-top': 0, height: 0.05,
+            color: '#3B2F22', position: `0 ${y} -0.135`, rotation: '-90 0 0' });
+          if (y < 0.02) curl.push({ bone, tip, claw, y });
         });
         const point = on => curl.forEach(f => {
           f.bone.object3D.position.z = on ? -0.04 : -0.07;
           f.bone.object3D.scale.y = on ? 0.3 : 1;
           f.tip.object3D.position.z = on ? -0.052 : -0.11;
+          f.claw.object3D.position.z = on ? -0.072 : -0.135;
         });
         hand.addEventListener('gripdown', () => point(true));
         hand.addEventListener('gripup', () => point(false));
@@ -309,7 +317,7 @@
           position: `${-side * 0.025} 0.04 -0.04`, rotation: `60 ${side * 25} 0` });
         const arm = make(this.body, 'a-cylinder', { mixin: 'fur', radius: 0.028, height: 1 });
         const fore = make(this.body, 'a-cylinder', { mixin: 'fur', radius: 0.036, height: 1 });
-        const shoulderBall = make(this.body, 'a-sphere', { mixin: 'fur', radius: 0.07 });
+        const shoulderBall = make(this.body, 'a-sphere', { mixin: 'fur', radius: 0.05 });
         const elbowBall = make(this.body, 'a-sphere', { mixin: 'fur', radius: 0.038 });
         return { hand, arm, fore, shoulderBall, elbowBall, side };
       });
@@ -329,7 +337,7 @@
       this.chest.object3D.quaternion.copy(turn);
 
       this.arms.forEach(a => {
-        const shoulder = at(a.side * 0.17, -0.32, 0.1);
+        const shoulder = at(a.side * 0.14, -0.32, 0.1);
         const end = a.hand.object3D.position;
         const elbow = shoulder.clone().lerp(end, 0.5).add(
           new THREE.Vector3(a.side * 0.09, -0.05, 0.08).applyQuaternion(turn));
@@ -393,10 +401,10 @@
         width: 2.5, side: 'double', visible: false });
       // OWNER badge on your chest
       const badge = make(rig.components['monkey-body'].chest, 'a-entity',
-        { position: '0 0.08 -0.2', rotation: '-50 180 0' });
-      make(badge, 'a-plane', { width: 0.13, height: 0.13, color: '#FFD700', shader: 'flat' });
+        { position: '0 0.09 -0.11', rotation: '-16 180 0' });
+      make(badge, 'a-box', { width: 0.09, height: 0.09, depth: 0.012, color: '#FFD700' });
       make(badge, 'a-text', { value: 'OWNER', align: 'center', color: '#000000',
-        width: 0.7, position: '0 0 0.005' });
+        width: 0.5, position: '0 0 0.008' });
       // Ban stick in your right hand
       this.stick = make(rig.querySelector('#rightHand'), 'a-entity', { visible: false });
       make(this.stick, 'a-cylinder', { radius: 0.015, height: 0.7, color: '#5A3D28',
@@ -458,7 +466,7 @@
       const inVR = this.el.sceneEl.is('vr-mode');
       const head = this.el.querySelector('[camera]').object3D;
       this.tag.object3D.visible = inVR;
-      this.tag.object3D.position.copy(head.position).y += 0.35;
+      this.tag.object3D.position.copy(head.position).y += 0.5;
       this.tag.object3D.rotation.y = new THREE.Euler()
         .setFromQuaternion(head.quaternion, 'YXZ').y + Math.PI;
 
@@ -491,10 +499,10 @@
         scene.appendChild(e);
         return e;
       };
-      let name = 'APE', color = '#2E2A28';
+      let name = 'SLOTH', color = '#8B7355';
       try {
         name = localStorage.getItem('apeName') || name;
-        color = localStorage.getItem('apeColor') || color;
+        color = localStorage.getItem('slothColor') || color;
       } catch (e) {}
 
       make('a-box', { position: '1 3.8 -28.76', width: 1.8, height: 1.6, depth: 0.05, color: '#22262B' });
@@ -513,7 +521,7 @@
         rig.querySelectorAll('[mixin="fur"]').forEach(e => e.setAttribute('material', 'color', color));
         try {
           localStorage.setItem('apeName', name);
-          localStorage.setItem('apeColor', color);
+          localStorage.setItem('slothColor', color);
         } catch (e) {}
       };
 
@@ -531,7 +539,7 @@
           show();
         });
       });
-      ['#2E2A28', '#8B5A2B', '#B3261E', '#1E5FBF', '#2E7D32', '#DDDDDD'].forEach((c, i) => {
+      ['#8B7355', '#8B5A2B', '#B3261E', '#1E5FBF', '#2E7D32', '#DDDDDD'].forEach((c, i) => {
         key(0.575 + i * 0.17, 3.4, '', c, () => { color = c; show(); });
       });
 
@@ -585,9 +593,9 @@
       make('a-box', { position: '4 3.7 -28.72', width: 0.5, height: 0.3, depth: 0.12, color: '#C62828' });
       make('a-text', { position: '4 3.7 -28.65', value: 'TELEPORT', align: 'center', width: 1.6 });
 
-      make('a-plane', { position: '115 0.01 0', rotation: '-90 0 0', width: 31, height: 23, color: '#CFC8BC' });
-      block(99.8, 2, 0, 0.4, 4, 22, '#8D99A6');
-      block(130.2, 2, 0, 0.4, 4, 22, '#8D99A6');
+      make('a-plane', { position: '115 0.01 0', rotation: '-90 0 0', width: 31, height: 27, color: '#CFC8BC' });
+      block(99.8, 2, 0, 0.4, 4, 26, '#8D99A6');
+      block(130.2, 2, 0, 0.4, 4, 26, '#8D99A6');
 
       const names = ['HATS', 'SHOES', 'TOYS', 'BANANAS', 'GAMES', 'MUSIC', 'PIZZA', 'BOOKS', 'PETS', 'SHIRTS'];
       const colors = ['#E57373', '#64B5F6', '#81C784', '#FFD54F', '#BA68C8'];
@@ -595,17 +603,19 @@
         const x = 103 + (i % 5) * 6;
         const side = i < 5 ? -1 : 1;
         const color = colors[i % 5];
-        if (i % 5) block(x - 3, 2, side * 7, 0.2, 4, 8, '#ECEFF1');
+        if (i % 5) block(x - 3, 2, side * 8, 0.2, 4, 10, '#ECEFF1');
         // back wall with a mirror opening
         block(x - 2, 2, side * 8, 2, 4, 0.2, color);
         block(x + 2, 2, side * 8, 2, 4, 0.2, color);
         block(x, 3.3, side * 8, 2, 1.4, 0.2, color);
-        block(x, 2, side * 11, 6, 4, 0.2, color);
+        block(x, 2, side * 13, 6, 4, 0.2, color);
         solid(x, 1.3, side * 8, 2, 2.6, 0.1);
         make('a-plane', { position: `${x} 1.3 ${side * 8}`, width: 2, height: 2.6,
           material: 'color: #BFE6FF; opacity: 0.12; transparent: true; side: double' });
         // counter and sign
         block(x + 2, 0.3, side * 5, 1.2, 0.6, 1, '#8A6238');
+        // the counter's reflection
+        make('a-box', { position: `${x + 2} 0.3 ${side * 11}`, width: 1.2, height: 0.6, depth: 1, color: '#8A6238' });
         make('a-text', { position: `${x} 3.2 ${side * 3}`, rotation: `0 ${side < 0 ? 0 : 180} 0`,
           value: name, align: 'center', color: '#111111', width: 9, side: 'double' });
       });
@@ -628,11 +638,35 @@
           m.position.set(x, y, z);
           this.head.add(m);
         };
-        ball(0.15, '#2E2A28', 0, 0, 0.03);
-        ball(0.1, '#8A6F62', 0, -0.03, -0.08);
+        ball(0.15, '#8B7355', 0, 0, 0.03);
+        ball(0.1, '#D9C7A7', 0, -0.03, -0.08);
+        ball(0.035, '#4A3526', -0.055, 0.02, -0.14);
+        ball(0.035, '#4A3526', 0.055, 0.02, -0.14);
         ball(0.02, '#000000', -0.04, 0.02, -0.17);
         ball(0.02, '#000000', 0.04, 0.02, -0.17);
         head.add(this.head);
+        const hatPart = (parent, radius, height, y, color) => {
+          const m = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, height, 20),
+            new THREE.MeshLambertMaterial({ color }));
+          m.position.y = y;
+          parent.add(m);
+          return m;
+        };
+        const hat = (parent, base) => [
+          hatPart(parent, 0.17, 0.02, base, '#111111'),        // brim
+          hatPart(parent, 0.11, 0.2, base + 0.11, '#111111'),  // top
+          hatPart(parent, 0.113, 0.035, base + 0.035, '#B3261E')  // red band
+        ];
+        const display = new THREE.Group();
+        display.position.set(105, 0.62, -5);
+        this.el.sceneEl.object3D.add(display);
+        hat(display, 0);
+        const reflected = display.clone();   // the hat in the mirror
+        reflected.position.z = -11;
+        this.el.sceneEl.object3D.add(reflected);
+        this.hat = hat(this.head, 0.15);
+        this.hat.forEach(m => { m.visible = false; });
+        this.touched = [];
         this.head.visible = false;   // you don't see inside your own head
 
         this.el.object3D.traverse(mesh => {
@@ -651,6 +685,16 @@
 
     tick: function () {
       const me = this.el.object3D.position;
+
+      // touch the hat on the counter to put it on or take it off
+      if (this.hat) {
+        ['#leftHand', '#rightHand'].forEach((id, i) => {
+          const hand = this.el.querySelector(id).object3D.position.clone().add(me);
+          const hit = hand.distanceTo(new THREE.Vector3(105, 0.75, -5)) < 0.22;
+          if (hit && !this.touched[i]) this.hat.forEach(m => { m.visible = !m.visible; });
+          this.touched[i] = hit;
+        });
+      }
       this.group.visible = me.x > 99 && me.x < 131;
       if (!this.group.visible) return;
       const glass = me.z < 0 ? -8 : 8;
@@ -668,13 +712,13 @@
   </script>
 </head>
 <body>
-  <div style="position:fixed;top:10px;left:10px;z-index:10;background:#000;color:#fff;padding:8px;font:bold 20px sans-serif">VERSION 17</div>
+  <div style="position:fixed;top:10px;left:10px;z-index:10;background:#000;color:#fff;padding:8px;font:bold 20px sans-serif">VERSION 19</div>
   <a-scene fog="type: exponential; color: #A9C9C4; density: 0.028">
 
     <!-- COLORS: change these to recolor your monkey -->
     <a-assets>
-      <a-mixin id="fur"  material="color: #2E2A28; roughness: 1"></a-mixin>
-      <a-mixin id="skin" material="color: #8A6F62; roughness: 1"></a-mixin>
+      <a-mixin id="fur"  material="color: #8B7355; roughness: 1"></a-mixin>
+      <a-mixin id="skin" material="color: #D9C7A7; roughness: 1"></a-mixin>
       <a-mixin id="eye"  material="color: #111111"></a-mixin>
     </a-assets>
 
@@ -692,9 +736,6 @@
       <a-sphere mixin="eye"  radius="0.035" position="-0.08 1.47 0.31"></a-sphere>
       <a-sphere mixin="eye"  radius="0.035" position="0.08 1.47 0.31"></a-sphere>
 
-      <!-- Heavy brow -->
-      <a-box mixin="fur" width="0.3" height="0.07" depth="0.1" position="0 1.54 0.26"></a-box>
-
       <!-- Muzzle, nose, mouth, shoulders, silver back -->
       <a-sphere mixin="skin" radius="0.12" scale="1.2 0.8 0.8" position="0 1.34 0.27"></a-sphere>
       <a-sphere mixin="eye" radius="0.022" position="-0.04 1.37 0.37"></a-sphere>
@@ -702,7 +743,16 @@
       <a-box mixin="eye" width="0.14" height="0.012" depth="0.02" position="0 1.29 0.36"></a-box>
       <a-sphere mixin="fur" radius="0.2" position="-0.37 1.08 0"></a-sphere>
       <a-sphere mixin="fur" radius="0.2" position="0.37 1.08 0"></a-sphere>
-      <a-sphere material="color: #8C8C88; roughness: 1" radius="0.26" scale="1.2 1 0.45" position="0 0.9 -0.22"></a-sphere>
+
+      <!-- Sloth eye stripes and six pack -->
+      <a-sphere material="color: #4A3526" radius="0.065" scale="1.6 0.7 0.4" rotation="0 0 25" position="-0.11 1.465 0.285"></a-sphere>
+      <a-sphere material="color: #4A3526" radius="0.065" scale="1.6 0.7 0.4" rotation="0 0 -25" position="0.11 1.465 0.285"></a-sphere>
+      <a-sphere material="color: #B59F7A" radius="0.052" scale="1 0.8 0.5" position="-0.057 0.94 0.345"></a-sphere>
+      <a-sphere material="color: #B59F7A" radius="0.052" scale="1 0.8 0.5" position="0.057 0.94 0.345"></a-sphere>
+      <a-sphere material="color: #B59F7A" radius="0.052" scale="1 0.8 0.5" position="-0.057 0.84 0.36"></a-sphere>
+      <a-sphere material="color: #B59F7A" radius="0.052" scale="1 0.8 0.5" position="0.057 0.84 0.36"></a-sphere>
+      <a-sphere material="color: #B59F7A" radius="0.052" scale="1 0.8 0.5" position="-0.057 0.74 0.345"></a-sphere>
+      <a-sphere material="color: #B59F7A" radius="0.052" scale="1 0.8 0.5" position="0.057 0.74 0.345"></a-sphere>
 
       <!-- Ears -->
       <a-sphere mixin="fur"  radius="0.11"  position="-0.29 1.52 0"></a-sphere>
@@ -728,7 +778,7 @@
     <a-light type="hemisphere" color="#E8F4FF" ground-color="#4A5A30" intensity="1"></a-light>
     <a-light type="directional" intensity="0.8" position="1 3 2"></a-light>
 
-    <a-text value="VERSION 17" position="0 2.4 -3" align="center" color="#000000" width="6"></a-text>
+    <a-text value="VERSION 19" position="0 2.4 -3" align="center" color="#000000" width="6"></a-text>
 
     <!-- THE JUNGLE -->
     <a-entity jungle-map></a-entity>
