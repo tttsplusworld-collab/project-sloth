@@ -15,6 +15,7 @@
   </script>
   <!-- A-Frame: the free library that draws 3D and handles VR -->
   <script src="https://aframe.io/releases/1.7.1/aframe.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 
   <script>
   const SOLIDS = [];   // everything you can touch
@@ -364,9 +365,9 @@
 
       const rig = this.el, scene = rig.sceneEl;
       const move = () => rig.components['arm-movement'];
-      this.on = { stick: false, fly: false, speed: false, moon: false, night: false };
+      this.on = { modstick: false, stick: false, fly: false, speed: false, moon: false, night: false };
       this.items = [['fly', 'Fly (hold right trigger)'], ['speed', 'Super speed'],
-                    ['moon', 'Moon gravity'], ['night', 'Night mode'], ['home', 'Go to start'], ['stick', 'Ban stick'], ['unban', 'Unban all'], ['mall', 'Go to Mall']];
+                    ['moon', 'Moon gravity'], ['night', 'Night mode'], ['home', 'Go to start'], ['stick', 'Ban stick'], ['unban', 'Unban all'], ['mall', 'Go to Mall'], ['modstick', 'Mod stick']];
       this.pick = 0;
       this.open = false;
       this.trigger = false;
@@ -374,7 +375,7 @@
       const panel = document.createElement('a-plane');
       panel.setAttribute('position', '0 -0.05 -0.9');
       panel.setAttribute('width', 0.7);
-      panel.setAttribute('height', 0.62);
+      panel.setAttribute('height', 0.68);
       panel.setAttribute('material', 'color: #000000; shader: flat; fog: false');
       panel.setAttribute('visible', false);
       const text = document.createElement('a-text');
@@ -402,6 +403,7 @@
       // OWNER badge on your chest
       const badge = make(rig.components['monkey-body'].chest, 'a-entity',
         { position: '0 0.09 -0.11', rotation: '-16 180 0' });
+      this.badge = badge;
       make(badge, 'a-box', { width: 0.09, height: 0.09, depth: 0.012, color: '#FFD700' });
       make(badge, 'a-text', { value: 'OWNER', align: 'center', color: '#000000',
         width: 0.5, position: '0 0 0.008' });
@@ -410,17 +412,23 @@
       make(this.stick, 'a-cylinder', { radius: 0.015, height: 0.7, color: '#5A3D28',
         rotation: '90 0 0', position: '0 0 -0.4' });
       make(this.stick, 'a-sphere', { radius: 0.06, color: '#E02020', position: '0 0 -0.75' });
+      this.modStick = make(rig.querySelector('#rightHand'), 'a-entity', { visible: false });
+      make(this.modStick, 'a-cylinder', { radius: 0.015, height: 0.7, color: '#5A3D28',
+        rotation: '90 0 0', position: '0 0 -0.4' });
+      make(this.modStick, 'a-sphere', { radius: 0.06, color: '#1E88E5', position: '0 0 -0.75' });
       this.banned = make(scene, 'a-text', { value: 'BANNED', align: 'center', color: '#FF0000',
         width: 6, side: 'double', position: '0 1.5 -2.5', visible: false });
 
       const use = () => {
         const key = this.items[this.pick][0];
+        if (rig.isMod && ['stick', 'modstick', 'unban'].includes(key)) return;
         if (key === 'mall') {
           rig.object3D.position.set(103, move().floor, 0);
           move().velocity.set(0, 0, 0);
           return;
         }
         if (key === 'unban') {
+          window.dispatchEvent(new Event('unban'));
           scene.querySelector('#monkey').setAttribute('visible', true);
           this.banned.setAttribute('visible', false);
           return;
@@ -431,7 +439,11 @@
           return;
         }
         const on = this.on[key] = !this.on[key];
-        if (key === 'stick') this.stick.setAttribute('visible', on);
+        if (key === 'stick' || key === 'modstick') {
+          if (on) this.on[key === 'stick' ? 'modstick' : 'stick'] = false;
+          this.stick.setAttribute('visible', this.on.stick);
+          this.modStick.setAttribute('visible', this.on.modstick);
+        }
         if (key === 'speed') { move().boost = on ? 2 : 1; move().maxSpeed = on ? 12 : 6; }
         if (key === 'fly' || key === 'moon') {
           move().gravity = this.on.fly ? 0 : this.on.moon ? 2 : 9.8;
@@ -446,6 +458,7 @@
 
       const left = rig.querySelector('#leftHand'), right = rig.querySelector('#rightHand');
       left.addEventListener('ybuttondown', () => {
+        if (rig.isGuest) return;   // only the host has the menu
         this.open = !this.open;
         panel.setAttribute('visible', this.open);
         draw();
@@ -517,7 +530,7 @@
       const show = () => {
         screen.setAttribute('value', 'NAME: ' + name);
         const tag = rig.components['mod-menu'].tag;
-        if (tag) tag.setAttribute('value', name + '\nOWNER');
+        if (tag) tag.setAttribute('value', name + (rig.isGuest ? '' : rig.isMod ? '\nMOD' : '\nOWNER'));
         rig.querySelectorAll('[mixin="fur"]').forEach(e => e.setAttribute('material', 'color', color));
         try {
           localStorage.setItem('apeName', name);
@@ -709,10 +722,242 @@
       });
     }
   });
+  // FRIENDS: everyone who opens ?room=SAMEWORD plays together
+  AFRAME.registerComponent('sloth-net', {
+    init: function () {
+      const rig = this.el;
+      const room = new URLSearchParams(location.search).get('room');
+      this.others = {};
+      this.links = [];
+      this.mods = new Set();
+      this.clock = 0;
+      const box = document.createElement('div');
+      box.style.cssText = 'position:fixed;top:55px;left:10px;z-index:10;background:#000;color:#fff;padding:6px;font:16px sans-serif';
+      document.body.appendChild(box);
+      this.status = text => { box.textContent = text; };
+      if (!room) return this.status('Solo. Add ?room=yourword to your link to play with friends');
+      if (!window.Peer) return this.status('Friends tool did not load');
+
+      let pid = String(Math.random()).slice(2), banned = [];
+      try {
+        pid = localStorage.getItem('slothId') || pid;
+        localStorage.setItem('slothId', pid);
+        banned = JSON.parse(localStorage.getItem('slothBans')) || [];
+      } catch (e) {}
+      const saveBans = () => { try { localStorage.setItem('slothBans', JSON.stringify(banned)); } catch (e) {} };
+      window.addEventListener('unban', () => { banned = []; saveBans(); });
+
+      // guests get no owner powers
+      const owner = yes => {
+        rig.isGuest = !yes;
+        const menu = rig.components['mod-menu'];
+        menu.badge.setAttribute('visible', yes);
+        let name = 'SLOTH';
+        try { name = localStorage.getItem('apeName') || name; } catch (e) {}
+        menu.tag.setAttribute('value', name + (yes ? '\nOWNER' : ''));
+      };
+      owner(false);
+      this.status('Connecting...');
+
+      const code = 'slothmayhem-' + room;
+      const send = (data, skip) => this.links.forEach(c => { if (c !== skip && c.open) c.send(data); });
+
+      this.makeMod = id => {
+        const c = this.links.find(l => l.peer === id);
+        if (!c || this.mods.has(id)) return;
+        this.mods.add(id);
+        c.send({ t: 'mod' });
+        this.status('You are the HOST. You made a new mod!');
+      };
+      this.ban = id => {
+        const c = this.links.find(l => l.peer === id);
+        if (!c) return;
+        banned.push(c.metadata.pid);
+        saveBans();
+        c.send({ t: 'ban' });
+        setTimeout(() => c.close(), 500);
+        this.remove(id);
+        send({ t: 'left', id: id }, c);
+      };
+
+      const host = new Peer(code);
+      host.on('open', () => {
+        this.hosting = true;
+        owner(true);
+        this.status('You are the HOST of room ' + room);
+      });
+      host.on('connection', c => {
+        c.on('open', () => {
+          if (banned.includes(c.metadata.pid) || this.links.length >= 5) {
+            c.send({ t: 'ban' });
+            setTimeout(() => c.close(), 500);
+            return;
+          }
+          this.links.push(c);
+          c.on('data', d => {
+            if (!this.links.includes(c)) return;
+            d.id = c.peer;
+            d.owner = false;
+            d.mod = this.mods.has(c.peer);
+            this.show(d);
+            send(d, c);
+          });
+        });
+        c.on('close', () => {
+          this.links = this.links.filter(l => l !== c);
+          this.remove(c.peer);
+          send({ t: 'left', id: c.peer });
+        });
+      });
+
+      host.on('error', err => {
+        if (err.type !== 'unavailable-id') return this.status('Connection problem: ' + err.type);
+        // someone is already hosting, so join them
+        host.destroy();
+        const guest = new Peer();
+        guest.on('error', e => this.status('Connection problem: ' + e.type));
+        guest.on('open', () => {
+          const c = guest.connect(code, { metadata: { pid: pid } });
+          c.on('open', () => { this.links = [c]; this.status('Joined room ' + room); });
+          c.on('data', d => {
+            if (d.t === 'ban') { this.banned = true; this.status('You were removed by the host (or the room is full)'); }
+            else if (d.t === 'left') this.remove(d.id);
+            else if (d.t === 'mod') {
+              rig.isGuest = false;
+              rig.isMod = true;
+              let name = 'SLOTH';
+              try { name = localStorage.getItem('apeName') || name; } catch (e) {}
+              rig.components['mod-menu'].tag.setAttribute('value', name + '\nMOD');
+              this.status('You are now a MOD! Press Y in VR');
+            }
+            else this.show(d);
+          });
+          c.on('close', () => {
+            this.links = [];
+            Object.keys(this.others).forEach(id => this.remove(id));
+            if (!this.banned) this.status('The host left. Refresh to start again');
+          });
+        });
+      });
+    },
+
+    // draw or move a friend's sloth
+    show: function (d) {
+      let o = this.others[d.id];
+      if (!o) {
+        o = this.others[d.id] = { group: new THREE.Group() };
+        const ball = (parent, r, color, x, y, z) => {
+          const m = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10),
+            new THREE.MeshLambertMaterial({ color: color }));
+          m.position.set(x, y, z);
+          parent.add(m);
+          return m;
+        };
+        o.head = new THREE.Group();
+        o.fur = [ball(o.head, 0.17, '#8B7355', 0, 0, 0)];
+        ball(o.head, 0.12, '#D9C7A7', 0, -0.02, -0.09);
+        ball(o.head, 0.035, '#4A3526', -0.06, 0.02, -0.18);
+        ball(o.head, 0.035, '#4A3526', 0.06, 0.02, -0.18);
+        o.hat = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.22, 16),
+          new THREE.MeshLambertMaterial({ color: '#111111' }));
+        o.hat.position.y = 0.26;
+        o.head.add(o.hat);
+        o.body = ball(o.group, 0.17, '#8B7355', 0, 0, 0);
+        o.left = ball(o.group, 0.06, '#D9C7A7', 0, 0, 0);
+        o.right = ball(o.group, 0.06, '#D9C7A7', 0, 0, 0);
+        o.arms = [0, 1].map(() => {
+          const m = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1, 8), o.body.material);
+          o.group.add(m);
+          return m;
+        });
+        o.fur.push(o.body);
+        o.group.add(o.head);
+        o.tag = document.createElement('a-text');
+        o.tag.setAttribute('align', 'center');
+        o.tag.setAttribute('width', 2.5);
+        o.tag.setAttribute('side', 'double');
+        this.el.sceneEl.appendChild(o.tag);
+        this.el.sceneEl.object3D.add(o.group);
+      }
+      o.data = d;
+      o.hat.visible = !!d.hat;
+      const color = /^#[0-9A-Fa-f]{6}$/.test(d.color) ? d.color : '#8B7355';
+      o.fur.forEach(m => m.material.color.set(color));
+      o.tag.setAttribute('value', String(d.name).slice(0, 10) + (d.owner ? '\nOWNER' : d.mod ? '\nMOD' : ''));
+    },
+
+    remove: function (id) {
+      const o = this.others[id];
+      if (!o) return;
+      o.group.removeFromParent();
+      o.tag.remove();
+      delete this.others[id];
+    },
+
+    tick: function (time, ms) {
+      const rig = this.el.object3D.position;
+      const head = this.el.querySelector('[camera]').object3D;
+      const menu = this.el.components['mod-menu'];
+
+      // move friends smoothly
+      Object.entries(this.others).forEach(([id, o]) => {
+        const d = o.data;
+        o.head.position.lerp(new THREE.Vector3().fromArray(d.h), 0.3);
+        o.head.rotation.y = d.yaw;
+        o.body.position.copy(o.head.position).y -= 0.35;
+        o.left.position.lerp(new THREE.Vector3().fromArray(d.l), 0.3);
+        o.right.position.lerp(new THREE.Vector3().fromArray(d.r), 0.3);
+        [o.left, o.right].forEach((hand, i) => {
+          const line = hand.position.clone().sub(o.body.position);
+          o.arms[i].position.copy(o.body.position).addScaledVector(line, 0.5);
+          o.arms[i].scale.y = line.length();
+          o.arms[i].quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), line.normalize());
+        });
+        o.tag.object3D.position.copy(o.head.position).y += 0.55;
+        o.tag.object3D.rotation.y = d.yaw + Math.PI;
+
+        // host's mod stick
+        if (this.hosting && menu.on.modstick) {
+          const tip = this.el.querySelector('#rightHand').object3D
+            .localToWorld(new THREE.Vector3(0, 0, -0.75));
+          if (tip.distanceTo(o.head.position) < 0.4 || tip.distanceTo(o.body.position) < 0.4) this.makeMod(id);
+        }
+
+        // host's ban stick
+        if (this.hosting && menu.on.stick) {
+          const tip = this.el.querySelector('#rightHand').object3D
+            .localToWorld(new THREE.Vector3(0, 0, -0.75));
+          if (tip.distanceTo(o.head.position) < 0.4 || tip.distanceTo(o.body.position) < 0.4) this.ban(id);
+        }
+      });
+
+      // tell others where you are, 15 times a second
+      this.clock += ms;
+      if (this.clock < 66 || !this.links.length) return;
+      this.clock = 0;
+      const yaw = new THREE.Euler().setFromQuaternion(head.quaternion, 'YXZ').y;
+      const spot = (id, side) => {
+        const p = this.el.querySelector(id).object3D.position;
+        const v = p.lengthSq() ? p.clone()
+          : new THREE.Vector3(side * 0.35, -0.6, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw).add(head.position);
+        return v.add(rig).toArray();
+      };
+      let name = 'SLOTH', color = '#8B7355';
+      try {
+        name = localStorage.getItem('apeName') || name;
+        color = localStorage.getItem('slothColor') || color;
+      } catch (e) {}
+      const mirror = this.el.components['ape-mirror'];
+      const data = { t: 'p', id: 'host', owner: !!this.hosting, name: name, color: color,
+        hat: !!(mirror.hat && mirror.hat[0].visible), yaw: yaw,
+        h: head.position.clone().add(rig).toArray(), l: spot('#leftHand', -1), r: spot('#rightHand', 1) };
+      this.links.forEach(c => { if (c.open) c.send(data); });
+    }
+  });
   </script>
 </head>
 <body>
-  <div style="position:fixed;top:10px;left:10px;z-index:10;background:#000;color:#fff;padding:8px;font:bold 20px sans-serif">VERSION 19</div>
+  <div style="position:fixed;top:10px;left:10px;z-index:10;background:#000;color:#fff;padding:8px;font:bold 20px sans-serif">VERSION 21</div>
   <a-scene fog="type: exponential; color: #A9C9C4; density: 0.028">
 
     <!-- COLORS: change these to recolor your monkey -->
@@ -778,13 +1023,13 @@
     <a-light type="hemisphere" color="#E8F4FF" ground-color="#4A5A30" intensity="1"></a-light>
     <a-light type="directional" intensity="0.8" position="1 3 2"></a-light>
 
-    <a-text value="VERSION 19" position="0 2.4 -3" align="center" color="#000000" width="6"></a-text>
+    <a-text value="VERSION 21" position="0 2.4 -3" align="center" color="#000000" width="6"></a-text>
 
     <!-- THE JUNGLE -->
     <a-entity jungle-map></a-entity>
 
     <!-- YOU: arms in VR; WASD and drag on the Chromebook -->
-    <a-entity id="rig" arm-movement monkey-body mod-menu ape-computer mall ape-mirror>
+    <a-entity id="rig" arm-movement monkey-body mod-menu ape-computer mall ape-mirror sloth-net>
       <a-entity camera look-controls wasd-controls position="0 1.6 0"></a-entity>
 
       <a-entity id="leftHand" meta-touch-controls="hand: left; model: false">
