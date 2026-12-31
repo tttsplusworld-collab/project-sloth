@@ -8,27 +8,90 @@
   <script src="https://aframe.io/releases/1.7.1/aframe.min.js"></script>
 
   <script>
-  // ARM MOVEMENT: push your hands against the ground to move
+  const SOLIDS = [];   // everything you can touch
+
+  // THE JUNGLE MAP
+  AFRAME.registerComponent('jungle-map', {
+    init: function () {
+      const add = (tag, attrs) => {
+        const e = document.createElement(tag);
+        for (const k in attrs) e.setAttribute(k, attrs[k]);
+        this.el.appendChild(e);
+      };
+      // A solid block: x, y, z = its center. w, h, d = its size
+      const block = (x, y, z, w, h, d, color) => {
+        add('a-box', { position: `${x} ${y} ${z}`, width: w, height: h, depth: d, color: color });
+        SOLIDS.push(new THREE.Box3().setFromCenterAndSize(
+          new THREE.Vector3(x, y, z), new THREE.Vector3(w, h, d)));
+      };
+
+      // Trees: add more by adding [x, z] pairs
+      [[-4,-4], [4,-5], [-6,2], [6,3], [0,-8], [-3,7], [5,9], [-9,-7], [9,-2]]
+      .forEach(([x, z]) => {
+        block(x, 2, z, 0.7, 4, 0.7, '#6B4226');
+        add('a-sphere', { position: `${x} 4.6 ${z}`, radius: 1.6, color: '#2E7D32',
+          'segments-width': 10, 'segments-height': 8 });
+      });
+
+      // Wooden steps up to a platform
+      block(2.5, 0.2, 1,    1.2, 0.4, 1.2, '#A1743F');
+      block(2.5, 0.4, 2.3,  1.2, 0.8, 1.2, '#A1743F');
+      block(2.5, 0.6, 3.6,  1.2, 1.2, 1.2, '#A1743F');
+      block(0,   1.5, 3.9,  3.4, 0.3, 2.5, '#8D6E45');
+
+      // Mossy rocks and a climbing wall
+      block(-3, 0.3, 1,   1.5, 0.6, 1.5, '#6D7B5A');
+      block(3, 0.45, -2,  1.2, 0.9, 1.2, '#6D7B5A');
+      block(-5, 1.2, -1,  0.5, 2.4, 3,   '#5D6B4A');
+    }
+  });
+
+  // ARM MOVEMENT: push off things, hold GRIP to climb
   AFRAME.registerComponent('arm-movement', {
     init: function () {
-      this.hands = ['#leftHand', '#rightHand'].map(id => ({
-        id: id, last: new THREE.Vector3(), planted: false
-      }));
+      this.hands = ['leftHand', 'rightHand'].map(id => {
+        const hand = { el: null, id: id, last: new THREE.Vector3(),
+                       touching: false, grip: false, grabbed: false };
+        const el = this.el.querySelector('#' + id);
+        el.addEventListener('gripdown', () => { hand.grip = true; });
+        el.addEventListener('gripup', () => { hand.grip = false; });
+        hand.el = el;
+        return hand;
+      });
       this.velocity = new THREE.Vector3();
 
       // SETTINGS you can change
-      this.floor = -0.7;     // makes you monkey-height (lower number = shorter)
+      this.floor = -0.7;     // makes you monkey-height
       this.handSize = 0.08;
       this.gravity = 9.8;
       this.maxSpeed = 6;
 
       this.el.sceneEl.addEventListener('enter-vr', () => {
-        this.el.object3D.position.y = this.floor;
+        this.el.object3D.position.set(0, this.floor, 0);
         this.velocity.set(0, 0, 0);
       });
       this.el.sceneEl.addEventListener('exit-vr', () => {
         this.el.object3D.position.set(0, 0, 0);
       });
+    },
+
+    // How far to move a ball so it is no longer inside a block
+    pushOut: function (point, radius, box) {
+      const near = box.clampPoint(point, new THREE.Vector3());
+      const away = point.clone().sub(near);
+      const dist = away.length();
+      if (dist > 0) {
+        return dist < radius ? away.setLength(radius - dist) : null;
+      }
+      // Center is inside: leave through the closest side
+      let best = null;
+      ['x', 'y', 'z'].forEach(axis => {
+        [[box.min[axis] - radius, axis], [box.max[axis] + radius, axis]].forEach(([edge]) => {
+          const move = edge - point[axis];
+          if (!best || Math.abs(move) < Math.abs(best.move)) best = { axis, move };
+        });
+      });
+      return new THREE.Vector3().setComponent('xyz'.indexOf(best.axis), best.move);
     },
 
     tick: function (time, ms) {
@@ -37,50 +100,135 @@
       if (dt <= 0) return;
 
       const rig = this.el.object3D.position;
-      let pushX = 0, pushZ = 0, lift = 0, count = 0;
+      const before = rig.clone();
+      const move = new THREE.Vector3();
+      const climbing = this.hands.some(h => h.grabbed && h.grip);
+      let count = 0;
 
-      this.hands.forEach(hand => {
-        const p = document.querySelector(hand.id).object3D.position;
-        if (p.lengthSq() === 0) return;   // controller not found yet
-
-        const depth = this.handSize - (rig.y + p.y);  // above 0 = touching ground
-        if (depth >= -0.01) {
-          if (hand.planted) {
-            pushX -= p.x - hand.last.x;
-            pushZ -= p.z - hand.last.z;
-            count++;
-          }
-          lift = Math.max(lift, depth);
-          hand.planted = true;
-        } else {
-          hand.planted = false;
+      // 1. Planted hands move your body
+      this.hands.forEach(h => {
+        const p = h.el.object3D.position;
+        if (climbing ? h.grabbed : h.touching) {
+          move.add(h.last).sub(p);
+          count++;
         }
-        hand.last.copy(p);
+        h.last.copy(p);
       });
 
       if (count > 0) {
-        // Pushing: move, and remember the speed so you can leap
-        pushX /= count;
-        pushZ /= count;
-        rig.x += pushX;
-        rig.z += pushZ;
-        rig.y += lift;
-        this.velocity.lerp(new THREE.Vector3(pushX / dt, lift / dt, pushZ / dt), 0.5);
-        this.velocity.clampLength(0, this.maxSpeed);
+        move.divideScalar(count);
+        if (!climbing) move.y = 0;
+        rig.add(move);
       } else {
-        // In the air: keep momentum and fall
-        rig.y += lift;
         this.velocity.y -= this.gravity * dt;
         rig.addScaledVector(this.velocity, dt);
       }
 
-      // Don't fall through the floor, and slow down on the ground
-      if (rig.y <= this.floor) {
-        rig.y = this.floor;
+      // 2. Hands can't go through the ground or blocks
+      this.hands.forEach(h => {
+        const p = h.el.object3D.position;
+        h.touching = false;
+        if (p.lengthSq() === 0) return;   // controller not found yet
+
+        const world = rig.clone().add(p);
+        const depth = this.handSize - world.y;
+        if (depth >= -0.01) h.touching = true;
+        if (depth > 0) { rig.y += depth; world.y += depth; }
+
+        SOLIDS.forEach(box => {
+          const out = this.pushOut(world, this.handSize, box);
+          if (out) { rig.add(out); world.add(out); }
+          if (box.distanceToPoint(world) <= this.handSize + 0.04) h.touching = true;
+        });
+
+        h.grabbed = h.grip && (h.grabbed || h.touching);
+      });
+
+      // Remember your speed so you can leap
+      if (count > 0 || this.hands.some(h => h.touching)) {
+        const speed = rig.clone().sub(before).divideScalar(dt);
+        this.velocity.lerp(speed, 0.5).clampLength(0, this.maxSpeed);
+      }
+
+      // 3. Your body can't go through blocks, and you can stand on them
+      const head = this.el.querySelector('[camera]').object3D.position;
+      const feet = rig.y - this.floor;
+      let ground = 0;
+      SOLIDS.forEach(box => {
+        const x = rig.x + head.x, z = rig.z + head.z, r = 0.2;
+        const dx1 = x + r - box.min.x, dx2 = box.max.x - (x - r);
+        const dz1 = z + r - box.min.z, dz2 = box.max.z - (z - r);
+        if (dx1 <= 0 || dx2 <= 0 || dz1 <= 0 || dz2 <= 0) return;
+        if (box.max.y <= feet + 0.3) {
+          ground = Math.max(ground, box.max.y);
+        } else if (box.min.y < feet + 0.9) {
+          const sx = dx1 < dx2 ? -dx1 : dx2;
+          const sz = dz1 < dz2 ? -dz1 : dz2;
+          if (Math.abs(sx) < Math.abs(sz)) rig.x += sx; else rig.z += sz;
+        }
+      });
+
+      if (rig.y <= ground + this.floor) {
+        rig.y = ground + this.floor;
         this.velocity.y = Math.max(0, this.velocity.y);
         this.velocity.x *= 0.85;
         this.velocity.z *= 0.85;
       }
+    }
+  });
+  // YOUR BODY: chest, arms and fingers (shows in VR)
+  AFRAME.registerComponent('monkey-body', {
+    init: function () {
+      const make = (parent, tag, attrs) => {
+        const e = document.createElement(tag);
+        for (const k in attrs) e.setAttribute(k, attrs[k]);
+        parent.appendChild(e);
+        return e;
+      };
+      this.body = make(this.el, 'a-entity', { visible: false });
+      this.chest = make(this.body, 'a-entity', {});
+      make(this.chest, 'a-sphere', { mixin: 'fur', radius: 0.2, scale: '1 1.2 0.75' });
+      make(this.chest, 'a-sphere', { mixin: 'skin', radius: 0.13, scale: '1 1.2 0.4',
+        position: '0 -0.02 -0.13' });
+
+      this.arms = [['#leftHand', -1], ['#rightHand', 1]].map(([id, side]) => {
+        const hand = this.el.querySelector(id);
+        // Four fingers
+        [-0.054, -0.018, 0.018, 0.054].forEach(y => {
+          make(hand, 'a-cylinder', { mixin: 'skin', radius: 0.016, height: 0.1,
+            position: `0 ${y} -0.11`, rotation: '90 0 0' });
+          make(hand, 'a-sphere', { mixin: 'skin', radius: 0.016, position: `0 ${y} -0.16` });
+        });
+        // Thumb
+        make(hand, 'a-cylinder', { mixin: 'skin', radius: 0.02, height: 0.08,
+          position: `${-side * 0.05} 0.06 -0.06`, rotation: `60 ${side * 25} 0` });
+        const arm = make(this.body, 'a-cylinder', { mixin: 'fur', radius: 0.05, height: 1 });
+        return { hand, arm, side };
+      });
+    },
+
+    tick: function () {
+      const inVR = this.el.sceneEl.is('vr-mode');
+      this.body.object3D.visible = inVR;
+      if (!inVR) return;
+
+      const head = this.el.querySelector('[camera]').object3D;
+      const yaw = new THREE.Euler().setFromQuaternion(head.quaternion, 'YXZ').y;
+      const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+      const at = (x, y, z) => new THREE.Vector3(x, y, z).applyQuaternion(turn).add(head.position);
+
+      this.chest.object3D.position.copy(at(0, -0.45, 0.12));
+      this.chest.object3D.quaternion.copy(turn);
+
+      this.arms.forEach(a => {
+        const shoulder = at(a.side * 0.17, -0.32, 0.1);
+        const line = a.hand.object3D.position.clone().sub(shoulder);
+        const length = line.length();
+        const o = a.arm.object3D;
+        o.position.copy(shoulder).addScaledVector(line, 0.5);
+        o.scale.set(1, length, 1);
+        o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), line.normalize());
+      });
     }
   });
   </script>
@@ -133,18 +281,16 @@
     </a-entity>
 
     <!-- WORLD: ground, sky and lights -->
-    <a-plane position="0 0 0" rotation="-90 0 0" width="20" height="20" color="#4C9A4A"></a-plane>
+    <a-plane position="0 0 0" rotation="-90 0 0" width="40" height="40" color="#3E7D3A"></a-plane>
     <a-sky color="#8FD3F4"></a-sky>
     <a-light type="ambient" intensity="0.6"></a-light>
     <a-light type="directional" intensity="0.8" position="1 3 2"></a-light>
 
-    <!-- Rocks so you can see yourself moving (you can pass through them) -->
-    <a-box position="-3 0.3 -4" width="1" height="0.6" depth="1" color="#777777"></a-box>
-    <a-box position="4 0.5 -6"  width="1.5" height="1" depth="1" color="#777777"></a-box>
-    <a-box position="2 0.3 4"   width="1" height="0.6" depth="1" color="#777777"></a-box>
+    <!-- THE JUNGLE -->
+    <a-entity jungle-map></a-entity>
 
     <!-- YOU: arms in VR; WASD and drag on the Chromebook -->
-    <a-entity id="rig" arm-movement>
+    <a-entity id="rig" arm-movement monkey-body>
       <a-entity camera look-controls wasd-controls position="0 1.6 0"></a-entity>
 
       <a-entity id="leftHand" meta-touch-controls="hand: left; model: false">
