@@ -106,7 +106,15 @@
 
       // The drop shaft behind the hole (8 metres deep)
       const inside = new THREE.MeshBasicMaterial({ color: '#322D29' });
-      block(-35.5, -2, 0, 1, 12, 5, inside);
+      block(-35.5, -0.75, 0, 1, 9.5, 6, inside);          // above the door
+      block(-35.5, -6.75, -2.125, 1, 2.5, 1.75, inside);
+      block(-35.5, -6.75,  2.125, 1, 2.5, 1.75, inside);
+      // THE HOUSE at the bottom of the hole
+      block(-40, -8.15, 0, 10, 0.3, 6, wood);
+      block(-40, -5.35, 0, 10, 0.3, 6, bark);
+      block(-40, -6.75, -2.9, 10, 2.5, 0.2, wood);
+      block(-40, -6.75,  2.9, 10, 2.5, 0.2, wood);
+      block(-44.9, -6.75, 0, 0.2, 2.5, 5.6, wood);
       block(-33, -2, -2.5, 4, 12, 1, inside);
       block(-33, -2,  2.5, 4, 12, 1, inside);
       block(-30.5, -4.005, 0, 1, 7.99, 4, inside);
@@ -124,7 +132,6 @@
         for (let gz = -26; gz <= 26; gz += 5.2) {
           const x = gx + rand() * 2 - 1, z = gz + rand() * 2 - 1;
           if (x > -7 && x < 6 && z > -5 && z < 7) continue;
-          if (z < -19 && x > -14 && x < 10) continue;   // building area
           if (x < -22 && z > -5 && z < 5) continue;       // cave hole
           if (x < -8 && z > 7 && z < 25) continue;        // cave area
           trees.push([x, z]);
@@ -173,22 +180,7 @@
       block( 30.5, 8, 0, 1, 16, 60, stone);
       SOLIDS.slice(first).forEach(box => { box.slippery = true; });
 
-      // Stairs at the back edge
-      for (let i = 1; i <= 12; i++) {
-        const top = i * 0.25;
-        block(-10.25 + i * 0.5, top / 2, -26, 0.5, top, 2.5, wood);
-      }
-      // Building on posts: floor, walls with a doorway, roof
-      block(1, 2.85, -26, 10, 0.3, 6, wood);
-      [[-3.5, -28.5], [5.5, -28.5], [-3.5, -23.5], [5.5, -23.5]]
-        .forEach(([x, z]) => block(x, 1.35, z, 0.4, 2.7, 0.4, bark));
-      block(1, 4.25, -28.9, 10, 2.5, 0.2, wood);
-      block(1, 4.25, -23.1, 10, 2.5, 0.2, wood);
-      block(5.9, 4.25, -26, 0.2, 2.5, 5.6, wood);
-      block(-3.9, 4.25, -28.1, 0.2, 2.5, 1.4, wood);
-      block(-3.9, 4.25, -23.9, 0.2, 2.5, 1.4, wood);
-      block(1, 5.65, -26, 10.4, 0.3, 6.4, bark);
-
+      
           }
   });
 
@@ -618,12 +610,13 @@
         color = localStorage.getItem('slothColor') || color;
       } catch (e) {}
 
-      make('a-box', { position: '1 3.8 -28.76', width: 1.8, height: 1.6, depth: 0.05, color: '#22262B' });
-      const screen = make('a-text', { position: '1 4.4 -28.72', align: 'center', color: '#5CFF7A', width: 1.9 });
+      make('a-box', { position: '-40 -7.2 -2.76', width: 1.8, height: 1.6, depth: 0.05, color: '#22262B' });
+      const screen = make('a-text', { position: '-40 -6.6 -2.72', align: 'center', color: '#5CFF7A', width: 1.9 });
       this.keys = [];
       const key = (x, y, label, fill, press) => {
-        make('a-box', { position: `${x} ${y} -28.68`, width: label.length > 1 ? 0.42 : 0.15, height: 0.15, depth: 0.06, color: fill });
-        make('a-text', { position: `${x} ${y} -28.64`, value: label, align: 'center', width: 2.4 });
+        x -= 41; y -= 11;   // the computer is down the hole
+        make('a-box', { position: `${x} ${y} -2.68`, width: label.length > 1 ? 0.42 : 0.15, height: 0.15, depth: 0.06, color: fill });
+        make('a-text', { position: `${x} ${y} -2.64`, value: label, align: 'center', width: 2.4 });
         this.keys.push({ x, y, press });
       };
 
@@ -644,13 +637,13 @@
       };
 
       // the TELEPORT button on the back wall
-      this.keys.push({ x: 4, y: 3.7, w: 0.27, h: 0.14, press: () => {
+      this.keys.push({ x: -37, y: -7.3, w: 0.27, h: 0.14, press: () => {
         const move = rig.components['arm-movement'];
         rig.object3D.position.set(103, move.floor, 0);
         move.velocity.set(0, 0, 0);
       } });
 
-      this.keys.push({ x: 4, y: 3.3, w: 0.27, h: 0.14, press: () => {
+      this.keys.push({ x: -37, y: -7.7, w: 0.27, h: 0.14, press: () => {
         const move = rig.components['arm-movement'];
         rig.object3D.position.set(-100, move.floor, 0);
         move.velocity.set(0, 0, 0);
@@ -697,7 +690,7 @@
       if (!this.el.sceneEl.is('vr-mode')) return;
       ['#leftHand', '#rightHand'].forEach((id, i) => {
         const p = this.el.querySelector(id).object3D.position.clone().add(this.el.object3D.position);
-        const hit = p.z < -28.52 && p.z > -28.85 && this.keys.find(k =>
+        const hit = p.z < -2.52 && p.z > -2.85 && this.keys.find(k =>
           Math.abs(p.x - k.x) < (k.w || 0.08) && Math.abs(p.y - k.y) < (k.h || 0.08));
         this.last = this.last || [];
         const net = this.el.components['sloth-net'];
@@ -725,8 +718,8 @@
       };
 
       // Teleport button on the house's back wall (takes you to the mall)
-      make('a-box', { position: '4 3.7 -28.72', width: 0.5, height: 0.3, depth: 0.12, color: '#C62828' });
-      make('a-text', { position: '4 3.7 -28.65', value: 'TELEPORT', align: 'center', width: 1.6 });
+      make('a-box', { position: '-37 -7.3 -2.72', width: 0.5, height: 0.3, depth: 0.12, color: '#C62828' });
+      make('a-text', { position: '-37 -7.3 -2.65', value: 'TELEPORT', align: 'center', width: 1.6 });
 
       make('a-plane', { position: '115 0.01 0', rotation: '-90 0 0', width: 31, height: 41, color: '#CFC8BC' });
       block(99.8, 2, 0, 0.4, 4, 40, '#8D99A6');
@@ -1173,14 +1166,14 @@
         for (const k in attrs) e.setAttribute(k, attrs[k]);
         scene.appendChild(e);
       };
-      add('a-box', { position: '4 3.3 -28.72', width: 0.5, height: 0.3, depth: 0.12, color: '#1565C0' });
-      add('a-text', { position: '4 3.3 -28.65', value: 'CITY', align: 'center', width: 1.6 });
+      add('a-box', { position: '-37 -7.7 -2.72', width: 0.5, height: 0.3, depth: 0.12, color: '#1565C0' });
+      add('a-text', { position: '-37 -7.7 -2.65', value: 'CITY', align: 'center', width: 1.6 });
     }
   });
   </script>
 </head>
 <body>
-  <div style="position:fixed;top:10px;left:10px;z-index:10;background:#000;color:#fff;padding:8px;font:bold 20px sans-serif">VERSION 28</div>
+  <div style="position:fixed;top:10px;left:10px;z-index:10;background:#000;color:#fff;padding:8px;font:bold 20px sans-serif">VERSION 29</div>
   <a-scene fog="type: exponential; color: #A9C9C4; density: 0.028">
 
     <!-- COLORS: change these to recolor your monkey -->
@@ -1246,7 +1239,7 @@
     <a-light type="hemisphere" color="#E8F4FF" ground-color="#4A5A30" intensity="1"></a-light>
     <a-light type="directional" intensity="0.8" position="1 3 2"></a-light>
 
-    <a-text value="VERSION 28" position="0 2.4 -3" align="center" color="#000000" width="6"></a-text>
+    <a-text value="VERSION 29" position="0 2.4 -3" align="center" color="#000000" width="6"></a-text>
 
     <!-- THE JUNGLE -->
     <a-entity jungle-map></a-entity>
