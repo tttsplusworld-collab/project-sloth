@@ -1,13 +1,1233 @@
-cat > /tmp/mi.py << 'EOF'
-import re
-p='/mnt/user-data/outputs/index.html'
-s=open(p).read()
-def rep(old,new,count=1):
-    global s
-    assert s.count(old)==count,(old,s.count(old))
-    s=s.replace(old,new)
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Monkey Mayhem VR</title>
+  <script>
+  // shows any error in a red box, so we can fix it
+  window.addEventListener('error', e => {
+    const box = document.createElement('div');
+    box.style.cssText = 'position:fixed;left:10px;bottom:10px;right:10px;z-index:9999;background:#B00020;color:#fff;padding:10px;font:16px sans-serif';
+    box.textContent = 'ERROR: ' + (e.message || 'could not load ' + e.target.src) + ' (line ' + (e.lineno || '?') + ')';
+    document.documentElement.appendChild(box);
+  }, true);
+  </script>
+  <!-- A-Frame: the free library that draws 3D and handles VR -->
+  <script src="https://aframe.io/releases/1.7.1/aframe.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 
-mine = r'''
+  <script>
+  const SOLIDS = [];   // everything you can touch
+
+  // COSMETICS. price is ready for the currency (everything is free for now)
+  // x = shop position, side = which row, dx = spot on the counter
+  const COSMETICS = [
+    { id: 'tophat', name: 'Top Hat',    slot: 'head', price: 0, x: 103, side: -1, dx: -0.4 },
+    { id: 'crown',  name: 'Crown',      slot: 'head', price: 0, x: 103, side: -1, dx: 0 },
+    { id: 'party',  name: 'Party Hat',  slot: 'head', price: 0, x: 103, side: -1, dx: 0.4 },
+    { id: 'banana', name: 'Banana Hat', slot: 'head', price: 0, x: 121, side: -1, dx: 0 },
+    { id: 'phones', name: 'Headphones', slot: 'ears', price: 0, x: 103, side: 1,  dx: 0 },
+    { id: 'shades', name: 'Shades',     slot: 'face', price: 0, x: 115, side: 1,  dx: 0 },
+    { id: 'chain',  name: 'Gold Chain', slot: 'neck', price: 0, x: 127, side: 1,  dx: -0.25 },
+    { id: 'bowtie', name: 'Bow Tie',    slot: 'neck', price: 0, x: 127, side: 1,  dx: 0.25 }
+  ];
+
+  // builds one item. 0 0 0 is the middle of the head (or chest for neck items)
+  const makeCosmetic = id => {
+    const group = new THREE.Group();
+    const add = (geometry, color, x, y, z, rx, ry, rz) => {
+      const m = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ color: color }));
+      m.position.set(x, y, z);
+      m.rotation.set(rx || 0, ry || 0, rz || 0);
+      group.add(m);
+    };
+    const tube = (r, h) => new THREE.CylinderGeometry(r, r, h, 18);
+    if (id === 'tophat') {
+      add(tube(0.17, 0.02), '#111111', 0, 0.15, 0);
+      add(tube(0.11, 0.2), '#111111', 0, 0.26, 0);
+      add(tube(0.113, 0.035), '#B3261E', 0, 0.185, 0);
+    } else if (id === 'crown') {
+      add(tube(0.12, 0.06), '#FFC400', 0, 0.16, 0);
+      for (let i = 0; i < 6; i++) {
+        add(new THREE.ConeGeometry(0.03, 0.08, 6), '#FFC400',
+          Math.cos(i * 1.047) * 0.1, 0.23, Math.sin(i * 1.047) * 0.1);
+      }
+    } else if (id === 'party') {
+      add(new THREE.ConeGeometry(0.1, 0.26, 16), '#E91E63', 0, 0.27, 0);
+      add(new THREE.SphereGeometry(0.03), '#FFEB3B', 0, 0.41, 0);
+    } else if (id === 'banana') {
+      add(new THREE.TorusGeometry(0.13, 0.035, 8, 16, 2.2), '#FFE135', 0, 0.31, 0, 0, 0, 3.6);
+    } else if (id === 'phones') {
+      add(new THREE.TorusGeometry(0.185, 0.015, 8, 20, Math.PI), '#222222', 0, 0, 0);
+      add(tube(0.06, 0.05), '#E53935', -0.185, 0, 0, 0, 0, Math.PI / 2);
+      add(tube(0.06, 0.05), '#E53935', 0.185, 0, 0, 0, 0, Math.PI / 2);
+    } else if (id === 'shades') {
+      add(new THREE.BoxGeometry(0.08, 0.045, 0.012), '#050505', -0.05, 0.025, -0.19);
+      add(new THREE.BoxGeometry(0.08, 0.045, 0.012), '#050505', 0.05, 0.025, -0.19);
+      add(new THREE.BoxGeometry(0.03, 0.01, 0.012), '#050505', 0, 0.035, -0.19);
+    } else if (id === 'chain') {
+      add(new THREE.TorusGeometry(0.085, 0.01, 8, 24), '#FFC400', 0, 0.09, -0.12);
+    } else if (id === 'bowtie') {
+      add(new THREE.ConeGeometry(0.035, 0.07, 4), '#D50000', -0.035, 0.16, -0.125, 0, 0, -Math.PI / 2);
+      add(new THREE.ConeGeometry(0.035, 0.07, 4), '#D50000', 0.035, 0.16, -0.125, 0, 0, Math.PI / 2);
+    }
+    return group;
+  };
+
+  // THE JUNGLE MAP
+  AFRAME.registerComponent('jungle-map', {
+    init: function () {
+      let seed = 7;   // same seed = same forest for every player
+      const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+      // Paints a speckled picture to use as grass, bark, wood or stone
+      const paint = (base, spots, repeatX, repeatY, streaks) => {
+        const c = document.createElement('canvas');
+        c.width = c.height = 128;
+        const g = c.getContext('2d');
+        g.fillStyle = base;
+        g.fillRect(0, 0, 128, 128);
+        for (let i = 0; i < 900; i++) {
+          g.fillStyle = spots[i % spots.length];
+          g.fillRect(rand() * 128, rand() * 128, 3, streaks ? 18 : 3);
+        }
+        const t = new THREE.CanvasTexture(c);
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        t.repeat.set(repeatX, repeatY);
+        t.colorSpace = THREE.SRGBColorSpace;
+        return new THREE.MeshLambertMaterial({ map: t });
+      };
+
+      const grass = paint('#3F6B2A', ['#335A22', '#517F33', '#5E5030'], 30, 30);
+      const bark  = paint('#5A3D28', ['#3E2A1B', '#72513A'], 2, 3, true);
+      const wood  = paint('#8A6238', ['#6E4C2A', '#A07848'], 1, 1);
+      const stone = paint('#77746C', ['#5F5C55', '#8E8A80', '#55663F'], 20, 3);
+      const leaf  = new THREE.MeshLambertMaterial({ color: '#2F6B2C', flatShading: true });
+
+      const show = mesh => { this.el.object3D.add(mesh); return mesh; };
+      const solid = (x, y, z, w, h, d) => SOLIDS.push(new THREE.Box3().setFromCenterAndSize(
+        new THREE.Vector3(x, y, z), new THREE.Vector3(w, h, d)));
+      const block = (x, y, z, w, h, d, material) => {
+        const m = show(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material));
+        m.position.set(x, y, z);
+        solid(x, y, z, w, h, d);
+      };
+
+      const ground = show(new THREE.Mesh(new THREE.PlaneGeometry(62, 62), grass));
+      ground.rotation.x = -Math.PI / 2;
+
+      // The drop shaft behind the hole (8 metres deep)
+      const inside = new THREE.MeshBasicMaterial({ color: '#322D29' });
+      block(-35.5, -2, 0, 1, 12, 5, inside);
+      block(-33, -2, -2.5, 4, 12, 1, inside);
+      block(-33, -2,  2.5, 4, 12, 1, inside);
+      block(-30.5, -4.005, 0, 1, 7.99, 4, inside);
+      block(-33, -8.5, 0, 4, 1, 4, inside);   // bottom
+      block(-33, 4.25, 0, 4, 0.5, 4, inside); // roof
+      const sign = document.createElement('a-text');
+      const set = { value: 'CAVES', position: '-29.9 3.8 0', rotation: '0 90 0',
+        align: 'center', width: 14, color: '#FFD740' };
+      for (const k in set) sign.setAttribute(k, set[k]);
+      this.el.sceneEl.appendChild(sign);
+
+      // Stairs at the back edge
+      for (let i = 1; i <= 12; i++) {
+        const top = i * 0.25;
+        block(-10.25 + i * 0.5, top / 2, -26, 0.5, top, 2.5, wood);
+      }
+      // The house: floor, posts, walls with a doorway, roof
+      block(1, 2.85, -26, 10, 0.3, 6, wood);
+      [[-3.5, -28.5], [5.5, -28.5], [-3.5, -23.5], [5.5, -23.5]]
+        .forEach(([x, z]) => block(x, 1.35, z, 0.4, 2.7, 0.4, bark));
+      block(1, 4.25, -28.9, 10, 2.5, 0.2, wood);
+      block(1, 4.25, -23.1, 10, 2.5, 0.2, wood);
+      block(5.9, 4.25, -26, 0.2, 2.5, 5.6, wood);
+      block(-3.9, 4.25, -28.1, 0.2, 2.5, 1.4, wood);
+      block(-3.9, 4.25, -23.9, 0.2, 2.5, 1.4, wood);
+      block(1, 5.65, -26, 10.4, 0.3, 6.4, bark);
+
+      // Pick tree spots, leaving the middle open
+      const trees = [];
+      for (let gx = -26; gx <= 26; gx += 5.2) {
+        for (let gz = -26; gz <= 26; gz += 5.2) {
+          const x = gx + rand() * 2 - 1, z = gz + rand() * 2 - 1;
+          if (x > -7 && x < 6 && z > -5 && z < 7) continue;
+          if (x < -22 && z > -5 && z < 5) continue;       // cave hole
+          if (z < -19 && x > -14 && x < 10) continue;   // house area
+          trees.push([x, z]);
+        }
+      }
+      trees.push([-6, -4], [5, -5], [-3, -7], [2, -8], [7, 2], [-7, 4], [-3, 8], [4, 9]);
+
+      // Many copies of one shape, drawn in one go (keeps the Quest fast)
+      const many = (geometry, material, count) =>
+        show(new THREE.InstancedMesh(geometry, material, count));
+      const trunks = many(new THREE.CylinderGeometry(0.28, 0.42, 5, 9), bark, trees.length);
+      const branches = many(new THREE.BoxGeometry(1, 1, 1), bark, trees.length * 3);
+      const leaves = many(new THREE.IcosahedronGeometry(1, 1), leaf, trees.length * 4);
+
+      const dummy = new THREE.Object3D();
+      let b = 0, l = 0;
+      const place = (mesh, i, x, y, z, sx, sy, sz) => {
+        dummy.position.set(x, y, z);
+        dummy.scale.set(sx, sy, sz);
+        dummy.rotation.set(0, mesh === leaves ? rand() * 6 : 0, 0);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(i, dummy.matrix);
+      };
+
+      trees.forEach(([x, z], i) => {
+        place(trunks, i, x, 2.5, z, 1, 1, 1);
+        solid(x, 2.5, z, 0.65, 5, 0.65);
+        [[1, 1.5, 0, 1.4, 0.35], [-1, 2.4, 0, 1.4, 0.35], [0, 3.1, 1, 0.35, 1.4]]
+        .forEach(([dx, y, dz, w, d]) => {
+          place(branches, b++, x + dx, y, z + dz, w, 0.22, d);
+          solid(x + dx, y, z + dz, w, 0.22, d);
+        });
+        [[0, 5.3, 0, 1.9], [1.2, 4.6, 0.3, 1.2], [-1.1, 4.8, -0.5, 1.3], [0.1, 4.5, 1.2, 1.1]]
+        .forEach(([dx, y, dz, r]) => {
+          place(leaves, l++, x + dx, y, z + dz, r, r * 0.7, r);
+        });
+      });
+
+      // Walls: tall and slippery
+      const first = SOLIDS.length;
+      block(0, 8, -30.5, 62, 16, 1, stone);
+      block(0, 8,  30.5, 62, 16, 1, stone);
+      block(-30.5, 8, -15.75, 1, 16, 28.5, stone);
+      block(-30.5, 8,  15.75, 1, 16, 28.5, stone);
+      block(-30.5, 9.5, 0, 1, 13, 3, stone);   // above the hole
+      block( 30.5, 8, 0, 1, 16, 60, stone);
+      SOLIDS.slice(first).forEach(box => { box.slippery = true; });
+
+      
+          }
+  });
+
+  // ARM MOVEMENT: push off things, hold GRIP to climb
+  AFRAME.registerComponent('arm-movement', {
+    init: function () {
+      this.hands = ['leftHand', 'rightHand'].map(id => {
+        const hand = { el: null, id: id, last: new THREE.Vector3(),
+                       touching: false, grip: false, grabbed: false };
+        const el = this.el.querySelector('#' + id);
+
+        hand.el = el;
+        return hand;
+      });
+      this.velocity = new THREE.Vector3();
+
+      // SETTINGS you can change
+      this.floor = -1.0;
+      const right = this.el.querySelector('#rightHand');
+      const resize = amount => {
+        const next = Math.min(-0.2, Math.max(-1.3, this.floor + amount));
+        this.el.object3D.position.y += next - this.floor;
+        this.floor = next;
+      };
+      right.addEventListener('abuttondown', () => resize(-0.1));
+      right.addEventListener('bbuttondown', () => resize(0.1));     // makes you monkey-height
+      this.handSize = 0.04;
+      this.gravity = 9.8;
+      this.maxSpeed = 7.5;
+      this.boost = 1;
+      this.jumpPower = 1.5;   // bigger number = higher jumps
+      this.recent = [];
+
+      this.el.sceneEl.addEventListener('enter-vr', () => {
+        this.el.object3D.position.set(0, this.floor, 0);
+        this.velocity.set(0, 0, 0);
+      });
+      this.el.sceneEl.addEventListener('exit-vr', () => {
+        this.el.object3D.position.set(0, 0, 0);
+      });
+    },
+
+    // How far to move a ball so it is no longer inside a block
+    pushOut: function (point, radius, box) {
+      const near = box.clampPoint(point, new THREE.Vector3());
+      const away = point.clone().sub(near);
+      const dist = away.length();
+      if (dist > 0) {
+        return dist < radius ? away.setLength(radius - dist) : null;
+      }
+      // Center is inside: leave through the closest side
+      let best = null;
+      ['x', 'y', 'z'].forEach(axis => {
+        [[box.min[axis] - radius, axis], [box.max[axis] + radius, axis]].forEach(([edge]) => {
+          const move = edge - point[axis];
+          if (!best || Math.abs(move) < Math.abs(best.move)) best = { axis, move };
+        });
+      });
+      return new THREE.Vector3().setComponent('xyz'.indexOf(best.axis), best.move);
+    },
+
+    tick: function (time, ms) {
+      if (!this.el.sceneEl.is('vr-mode')) return;
+      const dt = Math.min(ms / 1000, 0.05);
+      if (dt <= 0) return;
+
+      const rig = this.el.object3D.position;
+      const before = rig.clone();
+      const move = new THREE.Vector3();
+      let count = 0;
+
+      // 1. A planted hand stays on its spot, so your body moves around it
+      this.hands.forEach(h => {
+        if (!h.touching) return;
+        const off = rig.clone().add(h.el.object3D.position).sub(h.anchor);
+        // let go when lifted off (or after a teleport)
+        if (off.dot(h.normal) > 0.012 || off.length() > 0.6) { h.touching = false; return; }
+        move.sub(off);
+        count++;
+      });
+
+      if (count > 0) {
+        move.divideScalar(count);
+        rig.add(move);
+        // super speed: slide your grip spots along with the extra movement
+        const extra = new THREE.Vector3(move.x, 0, move.z).multiplyScalar(this.boost - 1);
+        rig.add(extra);
+        this.hands.forEach(h => { if (h.touching) h.anchor.add(extra); });
+      } else {
+        this.velocity.y -= this.gravity * dt;
+        rig.addScaledVector(this.velocity, dt);
+      }
+
+      // 2. Hands can't go through the ground or blocks
+      this.hands.forEach(h => {
+        const p = h.el.object3D.position;
+        if (p.lengthSq() === 0) { h.touching = false; return; }   // controller not found yet
+        if (!h.normal) { h.normal = new THREE.Vector3(); h.anchor = new THREE.Vector3(); }
+
+        const world = rig.clone().add(p);
+        const normal = new THREE.Vector3();
+        let contact = false;
+        const deep = (world.x < -31 && world.x > -35 && Math.abs(world.z) < 2) || world.y < -0.5;
+        const depth = (deep ? -8 : 0) + this.handSize - world.y;
+        if (depth >= -0.004) { contact = true; normal.set(0, 1, 0); }
+        if (depth > 0) { rig.y += depth; world.y += depth; }
+
+        SOLIDS.forEach(box => {
+          if (box.distanceToPoint(world) > this.handSize + 0.004) return;
+          const out = this.pushOut(world, this.handSize, box);
+          if (out) { rig.add(out); world.add(out); }
+          if (box.slippery) return;   // no grip on walls
+          normal.copy(world).sub(box.clampPoint(world, new THREE.Vector3())).normalize();
+          contact = true;
+        });
+
+        if (contact && !h.touching) {
+          h.touching = true;
+          h.anchor.copy(world);
+          h.normal.copy(normal);
+        }
+      });
+
+      // Remember your fastest recent push, and launch with it when you let go
+      const planted = this.hands.some(h => h.touching);
+      if (planted) {
+        const speed = rig.clone().sub(before).divideScalar(dt);
+        this.velocity.copy(speed).clampLength(0, this.maxSpeed);
+        this.recent.push(speed);
+        if (this.recent.length > 10) this.recent.shift();
+      } else if (this.recent.length) {
+        const best = this.recent.reduce((a, b) => (b.length() > a.length() ? b : a));
+        if (best.length() > 0.6) {   // slow moves don't launch you
+          this.velocity.copy(best).multiplyScalar(this.jumpPower).clampLength(0, this.maxSpeed);
+        }
+        this.recent = [];
+      }
+
+      // 3. Your body can't go through blocks, and you can stand on them
+      const head = this.el.querySelector('[camera]').object3D.position;
+      const feet = rig.y - this.floor;
+      const hx = rig.x + head.x, hz = rig.z + head.z;
+      let ground = (hx < -31 && hx > -35 && Math.abs(hz) < 2) || feet < -0.5 ? -8 : 0;
+      SOLIDS.forEach(box => {
+        const x = rig.x + head.x, z = rig.z + head.z, r = 0.2;
+        const dx1 = x + r - box.min.x, dx2 = box.max.x - (x - r);
+        const dz1 = z + r - box.min.z, dz2 = box.max.z - (z - r);
+        if (dx1 <= 0 || dx2 <= 0 || dz1 <= 0 || dz2 <= 0) return;
+        if (box.max.y <= feet + 0.3) {
+          ground = Math.max(ground, box.max.y);
+        } else if (box.min.y < feet + 0.9) {
+          const sx = dx1 < dx2 ? -dx1 : dx2;
+          const sz = dz1 < dz2 ? -dz1 : dz2;
+          if (Math.abs(sx) < Math.abs(sz)) rig.x += sx; else rig.z += sz;
+        }
+      });
+
+      if (rig.y <= ground + this.floor) {
+        rig.y = ground + this.floor;
+        this.velocity.y = Math.max(0, this.velocity.y);
+        this.velocity.x *= 0.6;
+        this.velocity.z *= 0.6;
+      }
+    }
+  });
+  // YOUR BODY: chest, arms and fingers (shows in VR)
+  AFRAME.registerComponent('monkey-body', {
+    init: function () {
+      const make = (parent, tag, attrs) => {
+        const e = document.createElement(tag);
+        for (const k in attrs) e.setAttribute(k, attrs[k]);
+        parent.appendChild(e);
+        return e;
+      };
+      this.body = make(this.el, 'a-entity', { visible: false });
+      this.chest = make(this.body, 'a-entity', {});
+      make(this.chest, 'a-sphere', { mixin: 'fur', radius: 0.15, scale: '1 1.25 0.65' });
+      make(this.chest, 'a-sphere', { mixin: 'skin', radius: 0.095, scale: '1 1.2 0.4',
+        position: '0 -0.02 -0.095' });
+
+      [[-0.03, -0.128], [-0.075, -0.128], [-0.12, -0.115]].forEach(([y, z]) => {
+        [-0.028, 0.028].forEach(x => make(this.chest, 'a-sphere', { radius: 0.026,
+          scale: '1 0.8 0.5', position: `${x} ${y} ${z}`, material: 'color: #A9A59D' }));
+      });
+
+      this.arms = [['#leftHand', -1], ['#rightHand', 1]].map(([id, side]) => {
+        const hand = this.el.querySelector(id);
+        // Four fingers
+        const curl = [];
+        [-0.03, -0.01, 0.01, 0.03].forEach(y => {
+          const bone = make(hand, 'a-cylinder', { mixin: 'skin', radius: 0.007, height: 0.08,
+            position: `0 ${y} -0.07`, rotation: '90 0 0' });
+          const tip = make(hand, 'a-sphere', { mixin: 'skin', radius: 0.007, position: `0 ${y} -0.11` });
+          const claw = make(hand, 'a-cone', { 'radius-bottom': 0.007, 'radius-top': 0, height: 0.05,
+            color: '#3B2F22', position: `0 ${y} -0.135`, rotation: '-90 0 0' });
+          if (y < 0.02) curl.push({ bone, tip, claw, y });
+        });
+        const point = on => curl.forEach(f => {
+          f.bone.object3D.position.z = on ? -0.04 : -0.07;
+          f.bone.object3D.scale.y = on ? 0.3 : 1;
+          f.tip.object3D.position.z = on ? -0.052 : -0.11;
+          f.claw.object3D.position.z = on ? -0.072 : -0.135;
+        });
+        hand.addEventListener('gripdown', () => point(true));
+        hand.addEventListener('gripup', () => point(false));
+        // Thumb
+        make(hand, 'a-cylinder', { mixin: 'skin', radius: 0.009, height: 0.06,
+          position: `${-side * 0.025} 0.04 -0.04`, rotation: `60 ${side * 25} 0` });
+        const arm = make(this.body, 'a-cylinder', { mixin: 'fur', radius: 0.042, height: 1 });
+        const fore = make(this.body, 'a-cylinder', { mixin: 'fur', radius: 0.046, height: 1 });
+        const shoulderBall = make(this.body, 'a-sphere', { mixin: 'fur', radius: 0.065 });
+        const elbowBall = make(this.body, 'a-sphere', { mixin: 'fur', radius: 0.048 });
+        return { hand, arm, fore, shoulderBall, elbowBall, side };
+      });
+    },
+
+    tick: function () {
+      const inVR = this.el.sceneEl.is('vr-mode');
+      this.body.object3D.visible = inVR;
+      if (!inVR) return;
+
+      const head = this.el.querySelector('[camera]').object3D;
+      const yaw = new THREE.Euler().setFromQuaternion(head.quaternion, 'YXZ').y;
+      const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+      const at = (x, y, z) => new THREE.Vector3(x, y, z).applyQuaternion(turn).add(head.position);
+
+      this.chest.object3D.position.copy(at(0, -0.45, 0.12));
+      this.chest.object3D.quaternion.copy(turn);
+
+      this.arms.forEach(a => {
+        const shoulder = at(a.side * 0.14, -0.32, 0.1);
+        const end = a.hand.object3D.position;
+        const elbow = shoulder.clone().lerp(end, 0.5).add(
+          new THREE.Vector3(a.side * 0.09, -0.05, 0.08).applyQuaternion(turn));
+        const stretch = (part, from, to) => {
+          const line = to.clone().sub(from);
+          const o = part.object3D;
+          o.position.copy(from).addScaledVector(line, 0.5);
+          o.scale.set(1, line.length(), 1);
+          o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), line.normalize());
+        };
+        stretch(a.arm, shoulder, elbow);
+        stretch(a.fore, elbow, end);
+        a.shoulderBall.object3D.position.copy(shoulder);
+        a.elbowBall.object3D.position.copy(elbow);
+      });
+    }
+  });
+  // OWNER MOD MENU
+  AFRAME.registerComponent('mod-menu', {
+    init: function () {
+      // Only works if your link ends with ?owner=banana  (change the word here)
+      // LOCK IS OFF. Remove the two slashes below to lock it again
+      // if (new URLSearchParams(location.search).get('owner') !== 'banana') return;
+
+      const rig = this.el, scene = rig.sceneEl;
+      const move = () => rig.components['arm-movement'];
+      this.on = { modstick: false, stick: false, fly: false, speed: false, moon: false, night: false };
+      this.items = [['fly', 'Fly (hold right trigger)'], ['speed', 'Super speed'],
+                    ['moon', 'Moon gravity'], ['night', 'Night mode'], ['home', 'Go to start'], ['stick', 'Ban stick'], ['unban', 'Unban all'], ['mall', 'Go to Mall'], ['city', 'Go to City'], ['modstick', 'Mod stick']];
+      this.pick = 0;
+      this.open = false;
+      this.trigger = false;
+
+      const panel = document.createElement('a-plane');
+      panel.setAttribute('position', '0 -0.05 -0.9');
+      panel.setAttribute('width', 0.7);
+      panel.setAttribute('height', 0.76);
+      panel.setAttribute('material', 'color: #000000; shader: flat; fog: false');
+      panel.setAttribute('visible', false);
+      const text = document.createElement('a-text');
+      text.setAttribute('position', '-0.31 0 0.01');
+      text.setAttribute('width', 0.9);
+      panel.appendChild(text);
+      rig.querySelector('[camera]').appendChild(panel);
+      this.panel = panel;
+
+      const draw = () => {
+        text.setAttribute('value', 'OWNER MENU\n\n' + this.items.map(([key, name], i) =>
+          (i === this.pick ? '> ' : '   ') + name + (this.on[key] ? '  [ON]' : '')
+        ).join('\n') + '\n\nX = next   Trigger = pick   Y = close');
+      };
+
+      // makes a new 3D thing inside another one
+      const make = (parent, tag, attrs) => {
+        const e = document.createElement(tag);
+        for (const k in attrs) e.setAttribute(k, attrs[k]);
+        parent.appendChild(e);
+        return e;
+      };
+      // OWNER tag over your head
+      this.tag = make(rig, 'a-text', { value: 'OWNER', align: 'center', color: '#FFD700',
+        width: 2.5, side: 'double', visible: false });
+      // OWNER badge on your chest
+      const badge = make(rig.components['monkey-body'].chest, 'a-entity',
+        { position: '0 0.09 -0.11', rotation: '-16 180 0' });
+      this.badge = badge;
+      make(badge, 'a-box', { width: 0.09, height: 0.09, depth: 0.012, color: '#FFD700' });
+      make(badge, 'a-text', { value: 'OWNER', align: 'center', color: '#000000',
+        width: 0.5, position: '0 0 0.008' });
+      // Ban stick in your right hand
+      this.stick = make(rig.querySelector('#rightHand'), 'a-entity', { visible: false });
+      make(this.stick, 'a-cylinder', { radius: 0.015, height: 0.7, color: '#5A3D28',
+        rotation: '90 0 0', position: '0 0 -0.4' });
+      make(this.stick, 'a-sphere', { radius: 0.06, color: '#E02020', position: '0 0 -0.75' });
+      this.modStick = make(rig.querySelector('#rightHand'), 'a-entity', { visible: false });
+      make(this.modStick, 'a-cylinder', { radius: 0.015, height: 0.7, color: '#5A3D28',
+        rotation: '90 0 0', position: '0 0 -0.4' });
+      make(this.modStick, 'a-sphere', { radius: 0.06, color: '#1E88E5', position: '0 0 -0.75' });
+      this.banned = make(scene, 'a-text', { value: 'BANNED', align: 'center', color: '#FF0000',
+        width: 6, side: 'double', position: '0 1.5 -2.5', visible: false });
+
+      const use = () => {
+        const key = this.items[this.pick][0];
+        if (rig.isMod && ['stick', 'modstick', 'unban'].includes(key)) return;
+        if (key === 'city') {
+          rig.object3D.position.set(-100, move().floor, 0);
+          move().velocity.set(0, 0, 0);
+          return;
+        }
+        if (key === 'mall') {
+          rig.object3D.position.set(103, move().floor, 0);
+          move().velocity.set(0, 0, 0);
+          return;
+        }
+        if (key === 'unban') {
+          window.dispatchEvent(new Event('unban'));
+          scene.querySelector('#monkey').setAttribute('visible', true);
+          this.banned.setAttribute('visible', false);
+          return;
+        }
+        if (key === 'home') {
+          rig.object3D.position.set(0, move().floor, 0);
+          move().velocity.set(0, 0, 0);
+          return;
+        }
+        const on = this.on[key] = !this.on[key];
+        if (key === 'stick' || key === 'modstick') {
+          if (on) this.on[key === 'stick' ? 'modstick' : 'stick'] = false;
+          this.stick.setAttribute('visible', this.on.stick);
+          this.modStick.setAttribute('visible', this.on.modstick);
+        }
+        if (key === 'speed') { move().boost = on ? 2 : 1; move().maxSpeed = on ? 12 : 7.5; }
+        if (key === 'fly' || key === 'moon') {
+          move().gravity = this.on.fly ? 0 : this.on.moon ? 2 : 9.8;
+        }
+        if (key === 'night') {
+          const color = on ? '#0B1026' : '#A9C9C4';
+          scene.querySelector('a-sky').setAttribute('color', color);
+          scene.setAttribute('fog', 'color', color);
+          scene.querySelector('[light]').setAttribute('light', 'intensity', on ? 0.35 : 1);
+        }
+      };
+
+      const left = rig.querySelector('#leftHand'), right = rig.querySelector('#rightHand');
+      left.addEventListener('ybuttondown', () => {
+        if (rig.isGuest) return;   // only the host has the menu
+        this.open = !this.open;
+        panel.setAttribute('visible', this.open);
+        draw();
+      });
+      left.addEventListener('xbuttondown', () => {
+        if (!this.open) return;
+        this.pick = (this.pick + 1) % this.items.length;
+        draw();
+      });
+      right.addEventListener('triggerdown', () => {
+        if (this.open) { use(); draw(); } else { this.trigger = true; }
+      });
+      right.addEventListener('triggerup', () => { this.trigger = false; });
+    },
+
+    tick: function (time, ms) {
+      if (!this.on) return;   // not the owner
+      const inVR = this.el.sceneEl.is('vr-mode');
+      const head = this.el.querySelector('[camera]').object3D;
+      this.tag.object3D.visible = inVR;
+      this.tag.object3D.position.copy(head.position).y += 0.5;
+      this.tag.object3D.rotation.y = new THREE.Euler()
+        .setFromQuaternion(head.quaternion, 'YXZ').y + Math.PI;
+
+      // Mod stick works on the practice sloth too
+      if (inVR && this.on.modstick && !this.practiceTag) {
+        const tip = this.el.querySelector('#rightHand').object3D
+          .localToWorld(new THREE.Vector3(0, 0, -0.75));
+        if (tip.distanceTo(ape.position.clone().setY(1)) < 0.7) {
+          this.practiceTag = document.createElement('a-text');
+          const set = { value: 'MODERATOR', align: 'center', color: '#1E88E5',
+            width: 4, side: 'double', position: '0 2.1 -2.5' };
+          for (const k in set) this.practiceTag.setAttribute(k, set[k]);
+          this.el.sceneEl.appendChild(this.practiceTag);
+        }
+      }
+
+      // Ban stick: touch the practice ape with the red tip
+      const ape = document.querySelector('#monkey').object3D;
+      if (inVR && this.on.stick && ape.visible) {
+        const hand = this.el.querySelector('#rightHand').object3D;
+        const tip = hand.localToWorld(new THREE.Vector3(0, 0, -0.75));
+        if (tip.distanceTo(ape.position.clone().setY(1)) < 0.7) {
+          ape.visible = false;
+          this.banned.setAttribute('visible', true);
+        }
+      }
+      if (!this.on.fly || !inVR) return;
+      this.el.components['arm-movement'].velocity.set(0, 0, 0);
+      if (this.trigger) {
+        const look = new THREE.Vector3(0, 0, -1)
+          .applyQuaternion(this.el.querySelector('[camera]').object3D.quaternion);
+        this.el.object3D.position.addScaledVector(look, 6 * Math.min(ms / 1000, 0.05));
+      }
+    }
+  });
+  // COMPUTER: tap the keys with your hands
+  AFRAME.registerComponent('ape-computer', {
+    init: function () {
+      const rig = this.el, scene = rig.sceneEl;
+      const make = (tag, attrs) => {
+        const e = document.createElement(tag);
+        for (const k in attrs) e.setAttribute(k, attrs[k]);
+        scene.appendChild(e);
+        return e;
+      };
+      let name = 'SLOTH', color = '#63666A';
+      try {
+        name = localStorage.getItem('apeName') || name;
+        color = localStorage.getItem('greyColor') || color;
+      } catch (e) {}
+
+      make('a-box', { position: '1 3.8 -28.76', width: 1.8, height: 1.6, depth: 0.05, color: '#22262B' });
+      const screen = make('a-text', { position: '1 4.4 -28.72', align: 'center', color: '#5CFF7A', width: 1.9 });
+      this.keys = [];
+      const key = (x, y, label, fill, press) => {
+        make('a-box', { position: `${x} ${y} -28.68`, width: label.length > 1 ? 0.42 : 0.15, height: 0.15, depth: 0.06, color: fill });
+        make('a-text', { position: `${x} ${y} -28.64`, value: label, align: 'center', width: 2.4 });
+        this.keys.push({ x, y, press });
+      };
+
+      let code = '', typing = false;   // false = typing the code
+      const show = () => {
+        const net = rig.components['sloth-net'];
+        this.message = net && net.message;
+        screen.setAttribute('value', (typing ? '' : '> ') + 'CODE: ' + code + '\n' +
+          (typing ? '> ' : '') + 'NAME: ' + name + '\n' + (this.message || ''));
+        this.redraw = show;
+        const tag = rig.components['mod-menu'].tag;
+        if (tag) tag.setAttribute('value', name + (rig.isGuest ? '' : rig.isMod ? '\nMODERATOR' : '\nOWNER'));
+        rig.querySelectorAll('[mixin="fur"]').forEach(e => e.setAttribute('material', 'color', color));
+        try {
+          localStorage.setItem('apeName', name);
+          localStorage.setItem('greyColor', color);
+        } catch (e) {}
+      };
+
+      // the TELEPORT button on the back wall
+      this.keys.push({ x: 4, y: 3.7, w: 0.27, h: 0.14, press: () => {
+        const move = rig.components['arm-movement'];
+        rig.object3D.position.set(103, move.floor, 0);
+        move.velocity.set(0, 0, 0);
+      } });
+
+      this.keys.push({ x: 4, y: 3.3, w: 0.27, h: 0.14, press: () => {
+        const move = rig.components['arm-movement'];
+        rig.object3D.position.set(-100, move.floor, 0);
+        move.velocity.set(0, 0, 0);
+      } });
+
+      [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ<'].forEach((c, i) => {
+        key(0.32 + (i % 9) * 0.17, 4.08 - Math.floor(i / 9) * 0.19, c, '#444A52', () => {
+          const edit = text => c === '<' ? text.slice(0, -1) : text.length < 10 ? text + c : text;
+          if (typing) name = edit(name); else code = edit(code);
+          show();
+        });
+      });
+      ['#63666A', '#8B5A2B', '#B3261E', '#1E5FBF', '#2E7D32', '#DDDDDD'].forEach((c, i) => {
+        key(0.575 + i * 0.17, 3.4, '', c, () => { color = c; show(); });
+      });
+
+      // bottom row: switch between name and code, then join
+      key(0.7, 3.19, 'NAME/CODE', '#6A1B9A', () => { typing = !typing; show(); });
+      key(1.3, 3.19, 'JOIN', '#2E7D32', () => {
+        if (code.length < 3) return screen.setAttribute('value', 'Type a code of 3+ letters');
+        rig.components['sloth-net'].join(code);
+        show();
+      });
+      this.keys.slice(-2).forEach(k => { k.w = 0.2; });
+
+      // fur texture (streaks that take on your color)
+      scene.addEventListener('loaded', () => setTimeout(() => {
+        const c = document.createElement('canvas');
+        c.width = c.height = 128;
+        const g = c.getContext('2d');
+        g.fillStyle = '#d8d8d8';
+        g.fillRect(0, 0, 128, 128);
+        for (let i = 0; i < 1500; i++) {
+          g.fillStyle = i % 2 ? '#ffffff' : '#999999';
+          g.fillRect(Math.random() * 128, Math.random() * 128, 1, 7);
+        }
+        const url = c.toDataURL();
+        scene.querySelectorAll('[mixin="fur"]').forEach(e => e.setAttribute('material', 'src', url));
+        show();
+      }, 500));
+    },
+
+    tick: function () {
+      if (!this.el.sceneEl.is('vr-mode')) return;
+      ['#leftHand', '#rightHand'].forEach((id, i) => {
+        const p = this.el.querySelector(id).object3D.position.clone().add(this.el.object3D.position);
+        const hit = p.z < -28.52 && p.z > -28.85 && this.keys.find(k =>
+          Math.abs(p.x - k.x) < (k.w || 0.08) && Math.abs(p.y - k.y) < (k.h || 0.08));
+        this.last = this.last || [];
+        const net = this.el.components['sloth-net'];
+        if (this.redraw && net.message !== this.message) this.redraw();
+        if (hit && hit !== this.last[i]) hit.press();
+        this.last[i] = hit;
+      });
+    }
+  });
+  // THE MALL: 10 shops, each with a mirror
+  AFRAME.registerComponent('mall', {
+    init: function () {
+      const scene = this.el.sceneEl;
+      const make = (tag, attrs) => {
+        const e = document.createElement(tag);
+        for (const k in attrs) e.setAttribute(k, attrs[k]);
+        scene.appendChild(e);
+        return e;
+      };
+      const solid = (x, y, z, w, h, d) => SOLIDS.push(new THREE.Box3().setFromCenterAndSize(
+        new THREE.Vector3(x, y, z), new THREE.Vector3(w, h, d)));
+      const block = (x, y, z, w, h, d, color) => {
+        make('a-box', { position: `${x} ${y} ${z}`, width: w, height: h, depth: d, color: color });
+        solid(x, y, z, w, h, d);
+      };
+
+      // Teleport button on the house's back wall (takes you to the mall)
+      make('a-box', { position: '4 3.7 -28.72', width: 0.5, height: 0.3, depth: 0.12, color: '#C62828' });
+      make('a-text', { position: '4 3.7 -28.65', value: 'TELEPORT', align: 'center', width: 1.6 });
+
+      make('a-plane', { position: '115 0.01 0', rotation: '-90 0 0', width: 31, height: 41, color: '#CFC8BC' });
+      block(99.8, 2, 0, 0.4, 4, 40, '#8D99A6');
+      block(130.2, 2, 0, 0.4, 4, 40, '#8D99A6');
+
+      const names = ['HATS', 'SHOES', 'TOYS', 'BANANAS', 'GAMES', 'MUSIC', 'PIZZA', 'BOOKS', 'PETS', 'SHIRTS'];
+      const colors = ['#E57373', '#64B5F6', '#81C784', '#FFD54F', '#BA68C8'];
+      names.forEach((name, i) => {
+        const x = 103 + (i % 5) * 6;
+        const side = i < 5 ? -1 : 1;
+        const color = colors[i % 5];
+        if (i % 5) block(x - 3, 2, side * 11.5, 0.2, 4, 17, '#ECEFF1');
+        // back wall with a mirror opening
+        block(x - 2, 2, side * 8, 2, 4, 0.2, color);
+        block(x + 2, 2, side * 8, 2, 4, 0.2, color);
+        block(x, 3.3, side * 8, 2, 1.4, 0.2, color);
+        block(x, 2, side * 20, 6, 4, 0.2, color);
+        solid(x, 1.3, side * 8, 2, 2.6, 0.1);
+        make('a-plane', { position: `${x} 1.3 ${side * 8}`, width: 2, height: 2.6,
+          material: 'color: #BFE6FF; opacity: 0.12; transparent: true; side: double' });
+        // counter and sign
+        block(x + 2, 0.3, side * 5, 1.2, 0.6, 1, '#8A6238');
+        // the counter's reflection
+        make('a-box', { position: `${x + 2} 0.3 ${side * 11}`, width: 1.2, height: 0.6, depth: 1, color: '#8A6238' });
+        make('a-text', { position: `${x} 3.2 ${side * 3}`, rotation: `0 ${side < 0 ? 0 : 180} 0`,
+          value: name, align: 'center', color: '#111111', width: 9, side: 'double', class: 'sign' });
+      });
+    }
+  });
+
+  // MIRROR REFLECTION: a flipped copy of you behind the glass
+  AFRAME.registerComponent('ape-mirror', {
+    init: function () {
+      this.pairs = [];
+      this.group = new THREE.Group();
+      this.el.sceneEl.object3D.add(this.group);
+      setTimeout(() => {
+        const head = this.el.querySelector('[camera]').object3D;
+        // a head, so your reflection has a face
+        this.head = new THREE.Group();
+        const ball = (r, color, x, y, z) => {
+          const m = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10),
+            new THREE.MeshLambertMaterial({ color }));
+          m.position.set(x, y, z);
+          this.head.add(m);
+        };
+        ball(0.15, '#63666A', 0, 0, 0.03);
+        ball(0.1, '#C9C5BD', 0, -0.03, -0.08);
+        ball(0.035, '#2F3033', -0.055, 0.02, -0.14);
+        ball(0.035, '#2F3033', 0.055, 0.02, -0.14);
+        ball(0.02, '#000000', -0.04, 0.02, -0.17);
+        ball(0.02, '#000000', 0.04, 0.02, -0.17);
+        head.add(this.head);
+        // the items you can wear (hidden until you pick them)
+        this.worn = [];
+        try { this.worn = JSON.parse(localStorage.getItem('slothWear')) || []; } catch (e) {}
+        const chest = this.el.components['monkey-body'].chest.object3D;
+        this.wearing = {};
+        const scene = this.el.sceneEl;
+        COSMETICS.forEach(item => {
+          const mine = makeCosmetic(item.id);
+          mine.visible = this.worn.includes(item.id);
+          (item.slot === 'neck' ? chest : this.head).add(mine);
+          this.wearing[item.id] = mine;
+          // on the counter, and its reflection
+          const lift = item.slot === 'neck' ? 0.62 : item.slot === 'head' ? 0.5 : 0.7;
+          [5, 11].forEach(z => {
+            const show = makeCosmetic(item.id);
+            show.position.set(item.x + 2 + item.dx, lift, item.side * z);
+            scene.object3D.add(show);
+          });
+          const label = document.createElement('a-text');
+          const set = { value: item.name + '\n' + (item.price || 'FREE'), align: 'center',
+            color: '#111111', width: 1.4, side: 'double', class: 'sign',
+            position: `${item.x + 2 + item.dx} 1.15 ${item.side * 5}`,
+            rotation: `0 ${item.side < 0 ? 0 : 180} 0` };
+          for (const k in set) label.setAttribute(k, set[k]);
+          scene.appendChild(label);
+        });
+        this.touched = {};
+        this.head.visible = false;   // you don't see inside your own head
+
+        this.ready = true;
+      }, 2000);
+      this.copies = [new Map(), new Map()];   // one set for each row of mirrors
+    },
+
+    tick: function () {
+      const me = this.el.object3D.position;
+
+      // touch an item on a counter to wear it or take it off
+      if (this.wearing) {
+        ['#leftHand', '#rightHand'].forEach((id, i) => {
+          const hand = this.el.querySelector(id).object3D.position.clone().add(me);
+          const hit = COSMETICS.find(c =>
+            hand.distanceTo(new THREE.Vector3(c.x + 2 + c.dx, 0.75, c.side * 5)) < 0.19);
+          if (hit && hit !== this.touched[i]) {
+            const on = this.worn.includes(hit.id);
+            // only one item per slot
+            this.worn = this.worn.filter(w => COSMETICS.find(c => c.id === w).slot !== hit.slot);
+            if (!on) this.worn.push(hit.id);
+            COSMETICS.forEach(c => { this.wearing[c.id].visible = this.worn.includes(c.id); });
+            try { localStorage.setItem('slothWear', JSON.stringify(this.worn)); } catch (e) {}
+          }
+          this.touched[i] = hit;
+        });
+      }
+      this.group.visible = me.x > 99 && me.x < 131;
+      if (!this.group.visible || !this.ready) return;
+
+      const head = this.el.querySelector('[camera]').object3D;
+      const sources = [];
+      const collect = root => root.traverse(mesh => {
+        if (!mesh.isMesh) return;
+        for (let o = mesh; o; o = o.parent) {
+          if (o === this.head) break;            // your reflection's face
+          if (o === head || !o.visible) return;  // menu and hidden things
+        }
+        sources.push(mesh);
+      });
+      collect(this.el.object3D);
+      this.el.sceneEl.querySelectorAll('.sign').forEach(e => collect(e.object3D));
+      Object.values(this.el.components['sloth-net'].others).forEach(f => {
+        collect(f.group);
+        collect(f.tag.object3D);
+      });
+
+      [-8, 8].forEach((glass, i) => {
+        const flip = new THREE.Matrix4().makeScale(1, 1, -1).setPosition(0, 0, glass * 2);
+        const copies = this.copies[i];
+        copies.forEach(copy => { copy.visible = false; });
+        sources.forEach(mesh => {
+          let copy = copies.get(mesh);
+          if (!copy) {
+            copy = new THREE.Mesh(mesh.geometry, mesh.material);
+            copy.matrixAutoUpdate = false;
+            copy.frustumCulled = false;
+            this.group.add(copy);
+            copies.set(mesh, copy);
+          }
+          copy.visible = true;
+          copy.matrix.multiplyMatrices(flip, mesh.matrixWorld);
+          // words get flipped back so you can read them
+          const spots = mesh.material.isShaderMaterial && mesh.geometry.getAttribute('position');
+          if (spots && spots.count) {
+            let low = Infinity, high = -Infinity;
+            for (let n = 0; n < spots.count; n++) {
+              low = Math.min(low, spots.getX(n));
+              high = Math.max(high, spots.getX(n));
+            }
+            copy.matrix.multiply(new THREE.Matrix4().makeScale(-1, 1, 1).setPosition(low + high, 0, 0));
+          }
+        });
+      });
+    }
+  });
+  // FRIENDS: everyone who opens ?room=SAMEWORD plays together
+  AFRAME.registerComponent('sloth-net', {
+    init: function () {
+      const rig = this.el;
+      const room = new URLSearchParams(location.search).get('room');
+      this.others = {};
+      this.links = [];
+      this.mods = new Set();
+      this.clock = 0;
+      const box = document.createElement('div');
+      box.style.cssText = 'position:fixed;top:55px;left:10px;z-index:10;background:#000;color:#fff;padding:6px;font:16px sans-serif';
+      document.body.appendChild(box);
+      this.status = text => { box.textContent = text; this.message = text; };
+      this.join = code_ => {
+      const room = code_.toLowerCase();
+      if (this.joined) return this.status('Already in a room. Refresh to change');
+      if (!window.Peer) return this.status('Friends tool did not load');
+      this.joined = true;
+      // switch off any mods you used while playing solo
+      const menu_ = rig.components['mod-menu'], body = rig.components['arm-movement'];
+      Object.keys(menu_.on).forEach(k => { menu_.on[k] = false; });
+      body.gravity = 9.8; body.boost = 1; body.maxSpeed = 7.5;
+      menu_.stick.setAttribute('visible', false);
+      menu_.modStick.setAttribute('visible', false);
+      menu_.open = false;
+      menu_.panel.setAttribute('visible', false);
+
+      let pid = String(Math.random()).slice(2), banned = [];
+      try {
+        pid = localStorage.getItem('slothId') || pid;
+        localStorage.setItem('slothId', pid);
+        banned = JSON.parse(localStorage.getItem('slothBans')) || [];
+      } catch (e) {}
+      const saveBans = () => { try { localStorage.setItem('slothBans', JSON.stringify(banned)); } catch (e) {} };
+      window.addEventListener('unban', () => { banned = []; saveBans(); });
+
+      // guests get no owner powers
+      const owner = yes => {
+        rig.isGuest = !yes;
+        const menu = rig.components['mod-menu'];
+        menu.badge.setAttribute('visible', yes);
+        let name = 'SLOTH';
+        try { name = localStorage.getItem('apeName') || name; } catch (e) {}
+        menu.tag.setAttribute('value', name + (yes ? '\nOWNER' : ''));
+      };
+      owner(false);
+      this.status('Connecting...');
+
+      const code = 'slothmayhem-' + room;
+      const send = (data, skip) => this.links.forEach(c => { if (c !== skip && c.open) c.send(data); });
+
+      this.makeMod = id => {
+        const c = this.links.find(l => l.peer === id);
+        if (!c || this.mods.has(id)) return;
+        this.mods.add(id);
+        c.send({ t: 'mod' });
+        this.status('You are the HOST. You made a new mod!');
+      };
+      this.ban = id => {
+        const c = this.links.find(l => l.peer === id);
+        if (!c) return;
+        banned.push(c.metadata.pid);
+        saveBans();
+        c.send({ t: 'ban' });
+        setTimeout(() => c.close(), 500);
+        this.remove(id);
+        send({ t: 'left', id: id }, c);
+      };
+
+      const host = new Peer(code);
+      host.on('open', () => {
+        this.hosting = true;
+        owner(true);
+        this.status('You are the HOST of room ' + room);
+      });
+      host.on('connection', c => {
+        c.on('open', () => {
+          if (banned.includes(c.metadata.pid) || this.links.length >= 5) {
+            c.send({ t: 'ban' });
+            setTimeout(() => c.close(), 500);
+            return;
+          }
+          this.links.push(c);
+          c.on('data', d => {
+            if (!this.links.includes(c)) return;
+            d.id = c.peer;
+            d.owner = false;
+            d.mod = this.mods.has(c.peer);
+            this.show(d);
+            send(d, c);
+          });
+        });
+        c.on('close', () => {
+          this.links = this.links.filter(l => l !== c);
+          this.remove(c.peer);
+          send({ t: 'left', id: c.peer });
+        });
+      });
+
+      host.on('error', err => {
+        if (err.type !== 'unavailable-id') return this.status('Connection problem: ' + err.type);
+        // someone is already hosting, so join them
+        host.destroy();
+        const guest = new Peer();
+        guest.on('error', e => this.status('Connection problem: ' + e.type));
+        guest.on('open', () => {
+          const c = guest.connect(code, { metadata: { pid: pid } });
+          c.on('open', () => { this.links = [c]; this.status('Joined room ' + room); });
+          c.on('data', d => {
+            if (d.t === 'ban') { this.banned = true; this.status('You were removed by the host (or the room is full)'); }
+            else if (d.t === 'left') this.remove(d.id);
+            else if (d.t === 'mod') {
+              rig.isGuest = false;
+              rig.isMod = true;
+              let name = 'SLOTH';
+              try { name = localStorage.getItem('apeName') || name; } catch (e) {}
+              rig.components['mod-menu'].tag.setAttribute('value', name + '\nMODERATOR');
+              this.status('You are now a MOD! Press Y in VR');
+            }
+            else this.show(d);
+          });
+          c.on('close', () => {
+            this.links = [];
+            Object.keys(this.others).forEach(id => this.remove(id));
+            if (!this.banned) this.status('The host left. Refresh to start again');
+          });
+        });
+      });
+      };
+      if (room) this.join(room);
+      else this.status('Solo. Type a code on the computer to play with friends');
+    },
+
+    // draw or move a friend's sloth
+    show: function (d) {
+      let o = this.others[d.id];
+      if (!o) {
+        o = this.others[d.id] = { group: new THREE.Group() };
+        const ball = (parent, r, color, x, y, z) => {
+          const m = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10),
+            new THREE.MeshLambertMaterial({ color: color }));
+          m.position.set(x, y, z);
+          parent.add(m);
+          return m;
+        };
+        o.head = new THREE.Group();
+        o.fur = [ball(o.head, 0.17, '#63666A', 0, 0, 0)];
+        ball(o.head, 0.12, '#C9C5BD', 0, -0.02, -0.09);
+        ball(o.head, 0.035, '#2F3033', -0.06, 0.02, -0.18);
+        ball(o.head, 0.035, '#2F3033', 0.06, 0.02, -0.18);
+        o.neck = new THREE.Group();
+        o.group.add(o.neck);
+        o.wearing = {};
+        COSMETICS.forEach(c => {
+          const m = makeCosmetic(c.id);
+          if (c.slot === 'neck') { m.position.z = -0.06; o.neck.add(m); } else o.head.add(m);
+          o.wearing[c.id] = m;
+        });
+        o.body = ball(o.group, 0.17, '#63666A', 0, 0, 0);
+        o.left = ball(o.group, 0.06, '#C9C5BD', 0, 0, 0);
+        o.right = ball(o.group, 0.06, '#C9C5BD', 0, 0, 0);
+        o.arms = [0, 1].map(() => {
+          const m = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1, 8), o.body.material);
+          o.group.add(m);
+          return m;
+        });
+        o.fur.push(o.body);
+        o.group.add(o.head);
+        o.tag = document.createElement('a-text');
+        o.tag.setAttribute('align', 'center');
+        o.tag.setAttribute('width', 2.5);
+        o.tag.setAttribute('side', 'double');
+        this.el.sceneEl.appendChild(o.tag);
+        this.el.sceneEl.object3D.add(o.group);
+      }
+      o.data = d;
+      COSMETICS.forEach(c => {
+        o.wearing[c.id].visible = Array.isArray(d.wear) && d.wear.includes(c.id);
+      });
+      const color = /^#[0-9A-Fa-f]{6}$/.test(d.color) ? d.color : '#63666A';
+      o.fur.forEach(m => m.material.color.set(color));
+      o.tag.setAttribute('value', String(d.name).slice(0, 10) + (d.owner ? '\nOWNER' : d.mod ? '\nMODERATOR' : ''));
+    },
+
+    remove: function (id) {
+      const o = this.others[id];
+      if (!o) return;
+      o.group.removeFromParent();
+      o.tag.remove();
+      delete this.others[id];
+    },
+
+    tick: function (time, ms) {
+      const rig = this.el.object3D.position;
+      const head = this.el.querySelector('[camera]').object3D;
+      const menu = this.el.components['mod-menu'];
+
+      // move friends smoothly
+      Object.entries(this.others).forEach(([id, o]) => {
+        const d = o.data;
+        o.head.position.lerp(new THREE.Vector3().fromArray(d.h), 0.3);
+        o.head.rotation.y = d.yaw;
+        o.body.position.copy(o.head.position).y -= 0.35;
+        o.neck.position.copy(o.body.position);
+        o.neck.rotation.y = d.yaw;
+        o.left.position.lerp(new THREE.Vector3().fromArray(d.l), 0.3);
+        o.right.position.lerp(new THREE.Vector3().fromArray(d.r), 0.3);
+        [o.left, o.right].forEach((hand, i) => {
+          const line = hand.position.clone().sub(o.body.position);
+          o.arms[i].position.copy(o.body.position).addScaledVector(line, 0.5);
+          o.arms[i].scale.y = line.length();
+          o.arms[i].quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), line.normalize());
+        });
+        o.tag.object3D.position.copy(o.head.position).y += 0.55;
+        o.tag.object3D.rotation.y = d.yaw + Math.PI;
+
+        // host's mod stick
+        if (this.hosting && menu.on.modstick) {
+          const tip = this.el.querySelector('#rightHand').object3D
+            .localToWorld(new THREE.Vector3(0, 0, -0.75));
+          if (tip.distanceTo(o.head.position) < 0.4 || tip.distanceTo(o.body.position) < 0.4) this.makeMod(id);
+        }
+
+        // host's ban stick
+        if (this.hosting && menu.on.stick) {
+          const tip = this.el.querySelector('#rightHand').object3D
+            .localToWorld(new THREE.Vector3(0, 0, -0.75));
+          if (tip.distanceTo(o.head.position) < 0.4 || tip.distanceTo(o.body.position) < 0.4) this.ban(id);
+        }
+      });
+
+      // tell others where you are, 15 times a second
+      this.clock += ms;
+      if (this.clock < 66 || !this.links.length) return;
+      this.clock = 0;
+      const yaw = new THREE.Euler().setFromQuaternion(head.quaternion, 'YXZ').y;
+      const spot = (id, side) => {
+        const p = this.el.querySelector(id).object3D.position;
+        const v = p.lengthSq() ? p.clone()
+          : new THREE.Vector3(side * 0.35, -0.6, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw).add(head.position);
+        return v.add(rig).toArray();
+      };
+      let name = 'SLOTH', color = '#63666A';
+      try {
+        name = localStorage.getItem('apeName') || name;
+        color = localStorage.getItem('greyColor') || color;
+      } catch (e) {}
+      const mirror = this.el.components['ape-mirror'];
+      const data = { t: 'p', id: 'host', owner: !!this.hosting, name: name, color: color,
+        wear: mirror.worn || [], yaw: yaw,
+        h: head.position.clone().add(rig).toArray(), l: spot('#leftHand', -1), r: spot('#rightHand', 1) };
+      this.links.forEach(c => { if (c.open) c.send(data); });
+    }
+  });
+  // THE CITY
+  AFRAME.registerComponent('big-city', {
+    init: function () {
+      const scene = this.el.sceneEl;
+      const X = -100;   // where the city is
+      const solid = (x, y, z, w, h, d) => {
+        const box = new THREE.Box3().setFromCenterAndSize(
+          new THREE.Vector3(x, y, z), new THREE.Vector3(w, h, d));
+        SOLIDS.push(box);
+        return box;
+      };
+      const block = (x, y, z, w, h, d, material) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+        m.position.set(x, y, z);
+        scene.object3D.add(m);
+        return solid(x, y, z, w, h, d);
+      };
+      const flat = color => new THREE.MeshLambertMaterial({ color: color });
+      // a wall picture with windows
+      const windows = color => {
+        const c = document.createElement('canvas');
+        c.width = c.height = 128;
+        const g = c.getContext('2d');
+        g.fillStyle = color;
+        g.fillRect(0, 0, 128, 128);
+        for (let i = 0; i < 16; i++) {
+          g.fillStyle = i % 5 ? '#9FC4DD' : '#FFE08A';
+          g.fillRect(8 + (i % 4) * 32, 8 + Math.floor(i / 4) * 32, 16, 20);
+        }
+        const t = new THREE.CanvasTexture(c);
+        t.colorSpace = THREE.SRGBColorSpace;
+        return new THREE.MeshLambertMaterial({ map: t });
+      };
+      const styles = ['#8C4A3A', '#6D7683', '#B59B72', '#4E6A78'].map(windows);
+
+      block(X, -0.5, 0, 44, 1, 44, flat('#3A3D42'));   // road
+      for (let z = -20; z <= 20; z += 3) {
+        const line = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.02, 1.4), flat('#FFD740'));
+        line.position.set(X, 0.01, z);
+        scene.object3D.add(line);
+      }
+      let n = 0;
+      [-15, -6, 6, 15].forEach(x => [-15, -6, 6, 15].forEach(z => {
+        const height = 1.5 + (n * 7) % 11 * 0.6;
+        block(X + x, height / 2, z, 5, height, 5, styles[n++ % 4]);
+      }));
+      // edge walls (slippery)
+      const wall = flat('#777B80');
+      [[0, -22.5, 46, 1], [0, 22.5, 46, 1], [-22.5, 0, 1, 44], [22.5, 0, 1, 44]]
+        .forEach(([x, z, w, d]) => { block(X + x, 8, z, w, 16, d, wall).slippery = true; });
+
+      // CITY button in the house, under the TELEPORT button
+      const add = (tag, attrs) => {
+        const e = document.createElement(tag);
+        for (const k in attrs) e.setAttribute(k, attrs[k]);
+        scene.appendChild(e);
+      };
+      add('a-box', { position: '4 3.3 -28.72', width: 0.5, height: 0.3, depth: 0.12, color: '#1565C0' });
+      add('a-text', { position: '4 3.3 -28.65', value: 'CITY', align: 'center', width: 1.6 });
+    }
+  });
+  </script>
+</head>
+<body>
+  <!-- LOADING SCREEN -->
+  <div id="loading" style="position:fixed;inset:0;z-index:9000;background:#1F3D2B;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:sans-serif;text-align:center">
+    <div style="font-size:48px;font-weight:bold">PROJECT SLOTH</div>
+    <div style="margin-top:16px;font-size:20px">Loading...</div>
+  </div>
+  <script>
+    window.addEventListener('DOMContentLoaded', () => {
+      const screen = document.getElementById('loading');
+      const scene = document.querySelector('a-scene');
+      const start = Date.now();
+      // stays up at least 2 seconds so you can read it
+      const done = () => setTimeout(() => screen.remove(), Math.max(0, 2000 - (Date.now() - start)));
+      if (scene.hasLoaded) done(); else scene.addEventListener('loaded', done);
+    });
   // THE CAVES: a twisty mine shaft and a giant sloth monster
   AFRAME.registerComponent('sloth-mine', {
     init: function () {
@@ -128,12 +1348,90 @@ mine = r'''
       if (hunting && Math.hypot(x - b.x, z - b.z) < 1.7) go(0, 200);   // caught!
     }
   });
-  </script>'''
-i = s.rindex('\n  </script>')
-s = s[:i] + mine + s[i+len('\n  </script>'):]
-rep('sloth-net big-city>', 'sloth-net big-city sloth-mine>')
-rep("VERSION 33","VERSION 34",2)
-open(p,'w').write(s)
-open('/tmp/a.js','w').write(max(re.findall(r'<script>(.*?)</script>',s,re.S),key=len))
-EOF
-python3 /tmp/mi.py && node --check /tmp/a.js && cd /mnt/user-data/outputs && rm -f monkey-mayhem.zip && zip -q monkey-mayhem.zip index.html
+  </script>
+  <div style="position:fixed;top:10px;left:10px;z-index:10;background:#000;color:#fff;padding:8px;font:bold 20px sans-serif">VERSION 34</div>
+  <a-scene loading-screen="enabled: false" fog="type: exponential; color: #A9C9C4; density: 0.028">
+
+    <!-- COLORS: change these to recolor your monkey -->
+    <a-assets>
+      <a-mixin id="fur"  material="color: #63666A; roughness: 1"></a-mixin>
+      <a-mixin id="skin" material="color: #C9C5BD; roughness: 1"></a-mixin>
+      <a-mixin id="eye"  material="color: #111111"></a-mixin>
+    </a-assets>
+
+    <!-- THE MONKEY (slowly spins so you can see all sides) -->
+    <a-entity id="monkey" position="0 0 -2.5"
+      animation="property: rotation; to: 0 360 0; loop: true; dur: 10000; easing: linear">
+
+      <!-- Body and belly -->
+      <a-sphere mixin="fur"  radius="0.35" scale="1.3 1.15 0.95" position="0 0.85 0"></a-sphere>
+      <a-sphere mixin="skin" radius="0.24" scale="1 1.2 0.5"  position="0 0.82 0.24"></a-sphere>
+
+      <!-- Head and face -->
+      <a-sphere mixin="fur"  radius="0.28" position="0 1.45 0"></a-sphere>
+      <a-sphere mixin="skin" radius="0.2"  scale="1 0.85 0.6" position="0 1.4 0.19"></a-sphere>
+      <a-sphere mixin="eye"  radius="0.035" position="-0.08 1.47 0.31"></a-sphere>
+      <a-sphere mixin="eye"  radius="0.035" position="0.08 1.47 0.31"></a-sphere>
+
+      <!-- Muzzle, nose, mouth, shoulders, silver back -->
+      <a-sphere mixin="skin" radius="0.12" scale="1.2 0.8 0.8" position="0 1.34 0.27"></a-sphere>
+      <a-sphere mixin="eye" radius="0.022" position="-0.04 1.37 0.37"></a-sphere>
+      <a-sphere mixin="eye" radius="0.022" position="0.04 1.37 0.37"></a-sphere>
+      <a-box mixin="eye" width="0.14" height="0.012" depth="0.02" position="0 1.29 0.36"></a-box>
+      <a-sphere mixin="fur" radius="0.2" position="-0.37 1.08 0"></a-sphere>
+      <a-sphere mixin="fur" radius="0.2" position="0.37 1.08 0"></a-sphere>
+
+      <!-- Sloth eye stripes and six pack -->
+      <a-sphere material="color: #2F3033" radius="0.065" scale="1.6 0.7 0.4" rotation="0 0 25" position="-0.11 1.465 0.285"></a-sphere>
+      <a-sphere material="color: #2F3033" radius="0.065" scale="1.6 0.7 0.4" rotation="0 0 -25" position="0.11 1.465 0.285"></a-sphere>
+      <a-sphere material="color: #A9A59D" radius="0.052" scale="1 0.8 0.5" position="-0.057 0.94 0.345"></a-sphere>
+      <a-sphere material="color: #A9A59D" radius="0.052" scale="1 0.8 0.5" position="0.057 0.94 0.345"></a-sphere>
+      <a-sphere material="color: #A9A59D" radius="0.052" scale="1 0.8 0.5" position="-0.057 0.84 0.36"></a-sphere>
+      <a-sphere material="color: #A9A59D" radius="0.052" scale="1 0.8 0.5" position="0.057 0.84 0.36"></a-sphere>
+      <a-sphere material="color: #A9A59D" radius="0.052" scale="1 0.8 0.5" position="-0.057 0.74 0.345"></a-sphere>
+      <a-sphere material="color: #A9A59D" radius="0.052" scale="1 0.8 0.5" position="0.057 0.74 0.345"></a-sphere>
+
+      <!-- Ears -->
+      <a-sphere mixin="fur"  radius="0.11"  position="-0.29 1.52 0"></a-sphere>
+      <a-sphere mixin="fur"  radius="0.11"  position="0.29 1.52 0"></a-sphere>
+      <a-sphere mixin="skin" radius="0.065" position="-0.31 1.52 0.07"></a-sphere>
+      <a-sphere mixin="skin" radius="0.065" position="0.31 1.52 0.07"></a-sphere>
+
+      <!-- Long arms and hands -->
+      <a-cylinder mixin="fur" radius="0.14" height="0.95" position="-0.58 0.68 0" rotation="0 0 -18"></a-cylinder>
+      <a-cylinder mixin="fur" radius="0.14" height="0.95" position="0.58 0.68 0" rotation="0 0 18"></a-cylinder>
+      <a-sphere mixin="skin" radius="0.12" position="-0.73 0.22 0"></a-sphere>
+      <a-sphere mixin="skin" radius="0.12" position="0.73 0.22 0"></a-sphere>
+
+      <!-- Short legs and feet -->
+      <a-cylinder mixin="fur" radius="0.1" height="0.45" position="-0.17 0.32 0"></a-cylinder>
+      <a-cylinder mixin="fur" radius="0.1" height="0.45" position="0.17 0.32 0"></a-cylinder>
+      <a-sphere mixin="skin" radius="0.12" scale="1 0.6 1.5" position="-0.17 0.08 0.07"></a-sphere>
+      <a-sphere mixin="skin" radius="0.12" scale="1 0.6 1.5" position="0.17 0.08 0.07"></a-sphere>
+    </a-entity>
+
+    <!-- WORLD: ground, sky and lights -->
+    <a-sky color="#A9C9C4"></a-sky>
+    <a-light type="hemisphere" color="#E8F4FF" ground-color="#4A5A30" intensity="1"></a-light>
+    <a-light type="directional" intensity="0.8" position="1 3 2"></a-light>
+
+    <a-text value="VERSION 34" position="0 2.4 -3" align="center" color="#000000" width="6"></a-text>
+
+    <!-- THE JUNGLE -->
+    <a-entity jungle-map></a-entity>
+
+    <!-- YOU: arms in VR; WASD and drag on the Chromebook -->
+    <a-entity id="rig" arm-movement monkey-body mod-menu ape-computer mall ape-mirror sloth-net big-city sloth-mine>
+      <a-entity camera look-controls wasd-controls position="0 1.6 0"></a-entity>
+
+      <a-entity id="leftHand" meta-touch-controls="hand: left; model: false">
+        <a-sphere mixin="skin" radius="0.038" scale="0.4 1.15 1"></a-sphere>
+      </a-entity>
+      <a-entity id="rightHand" meta-touch-controls="hand: right; model: false">
+        <a-sphere mixin="skin" radius="0.038" scale="0.4 1.15 1"></a-sphere>
+      </a-entity>
+    </a-entity>
+
+  </a-scene>
+</body>
+</html>
