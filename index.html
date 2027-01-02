@@ -244,6 +244,15 @@
       });
     },
 
+    goTo: function (x, z) {
+      const head = this.el.querySelector('[camera]').object3D.position;
+      const inVR = this.el.sceneEl.is('vr-mode');
+      this.el.object3D.position.set(x - head.x, inVR ? this.floor : 0, z - head.z);
+      this.velocity.set(0, 0, 0);
+      this.recent = [];
+      this.hands.forEach(h => { h.touching = false; });
+    },
+
     // How far to move a ball so it is no longer inside a block
     pushOut: function (point, radius, box) {
       const near = box.clampPoint(point, new THREE.Vector3());
@@ -304,7 +313,7 @@
         const world = rig.clone().add(p);
         const normal = new THREE.Vector3();
         let contact = false;
-        const deep = (world.x < -31 && world.x > -35 && Math.abs(world.z) < 2) || world.y < -0.5;
+        const deep = (world.x < -31 && world.x > -35 && Math.abs(world.z) < 2) || rig.y - this.floor < -0.5;
         const depth = (deep ? -8 : 0) + this.handSize - world.y;
         if (depth >= -0.004) { contact = true; normal.set(0, 1, 0); }
         if (depth > 0) { rig.y += depth; world.y += depth; }
@@ -518,13 +527,11 @@
         const key = this.items[this.pick][0];
         if (rig.isMod && ['stick', 'modstick', 'unban'].includes(key)) return;
         if (key === 'city') {
-          rig.object3D.position.set(-100, move().floor, 0);
-          move().velocity.set(0, 0, 0);
+          move().goTo(-100, 0);
           return;
         }
         if (key === 'mall') {
-          rig.object3D.position.set(103, move().floor, 0);
-          move().velocity.set(0, 0, 0);
+          move().goTo(103, 0);
           return;
         }
         if (key === 'unban') {
@@ -534,8 +541,7 @@
           return;
         }
         if (key === 'home') {
-          rig.object3D.position.set(0, move().floor, 0);
-          move().velocity.set(0, 0, 0);
+          move().goTo(0, 0);
           return;
         }
         const on = this.on[key] = !this.on[key];
@@ -659,14 +665,12 @@
       // the TELEPORT button on the back wall
       this.keys.push({ x: 4, y: 3.7, w: 0.27, h: 0.14, press: () => {
         const move = rig.components['arm-movement'];
-        rig.object3D.position.set(103, move.floor, 0);
-        move.velocity.set(0, 0, 0);
+        move.goTo(103, 0);
       } });
 
       this.keys.push({ x: 4, y: 3.3, w: 0.27, h: 0.14, press: () => {
         const move = rig.components['arm-movement'];
-        rig.object3D.position.set(-100, move.floor, 0);
-        move.velocity.set(0, 0, 0);
+        move.goTo(-100, 0);
       } });
 
       [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ<'].forEach((c, i) => {
@@ -1321,9 +1325,7 @@
       const x = rig.x + head.x, z = rig.z + head.z;
       const body = this.el.components['arm-movement'];
       const go = (tx, tz) => {
-        rig.set(tx, this.el.sceneEl.is('vr-mode') ? body.floor : 0, tz);
-        body.velocity.set(0, 0, 0);
-        body.recent = [];
+        body.goTo(tx, tz);
       };
 
       // bottom of the CAVES hole leads into the mine
@@ -1349,7 +1351,7 @@
     }
   });
   </script>
-  <div style="position:fixed;top:10px;left:10px;z-index:10;background:#000;color:#fff;padding:8px;font:bold 20px sans-serif">VERSION 34</div>
+  <div style="position:fixed;top:10px;left:10px;z-index:10;background:#000;color:#fff;padding:8px;font:bold 20px sans-serif">VERSION 35</div>
   <a-scene loading-screen="enabled: false" fog="type: exponential; color: #A9C9C4; density: 0.028">
 
     <!-- COLORS: change these to recolor your monkey -->
@@ -1415,7 +1417,7 @@
     <a-light type="hemisphere" color="#E8F4FF" ground-color="#4A5A30" intensity="1"></a-light>
     <a-light type="directional" intensity="0.8" position="1 3 2"></a-light>
 
-    <a-text value="VERSION 34" position="0 2.4 -3" align="center" color="#000000" width="6"></a-text>
+    <a-text value="VERSION 35" position="0 2.4 -3" align="center" color="#000000" width="6"></a-text>
 
     <!-- THE JUNGLE -->
     <a-entity jungle-map></a-entity>
