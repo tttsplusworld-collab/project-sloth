@@ -1247,7 +1247,7 @@
       const ball = r => new THREE.SphereGeometry(r, 16, 12);
       const spike = (r, h) => new THREE.ConeGeometry(r, h, 8);
 
-      // The route: N = forward, E = right, W = left. Each letter is 4 metres
+      // The route: N = forward, E = right, W = left. Each letter is 8 metres
       const cells = new Set(['0,0']);
       let x = 0, y = 0;
       for (const step of 'NNNEENNWWWWNNEEEEEENN') {
@@ -1261,26 +1261,26 @@
       let n = 0;
       cells.forEach(cell => {
         const [cx, cy] = cell.split(',').map(Number);
-        const px = cx * 4, pz = 200 - cy * 4;
-        add(scene, box(4, 0.1, 4), '#2B211A', px, -0.05, pz);
-        add(scene, box(4, 0.2, 4), '#1A1512', px, lair.has(cell) ? 8 : 4, pz);
+        const px = cx * 8, pz = 200 - cy * 8;
+        add(scene, box(8, 0.1, 8), '#2B211A', px, -0.05, pz);
+        add(scene, box(8, 0.2, 8), '#1A1512', px, lair.has(cell) ? 16 : 8, pz);
         [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dy]) => {
           const next = (cx + dx) + ',' + (cy + dy);
           // a wall where there is no tunnel, and rock above the lair doorway
           const open = cells.has(next);
           if (open && !(lair.has(cell) && !lair.has(next))) return;
-          const w = dx ? 0.6 : 4.6, d = dx ? 4.6 : 0.6;
-          const low = open ? 4 : 0, h = 8 - low;
-          const wx = px + dx * 2.15, wz = pz - dy * 2.15;
+          const w = dx ? 0.6 : 8.6, d = dx ? 8.6 : 0.6;
+          const low = open ? 8 : 0, h = 16 - low;
+          const wx = px + dx * 4.15, wz = pz - dy * 4.15;
           add(scene, box(w, h, d), (dx ? '#4A3B2E' : '#3E3228'), wx, low + h / 2, wz);
           SOLIDS.push(new THREE.Box3().setFromCenterAndSize(
             new THREE.Vector3(wx, low + h / 2, wz), new THREE.Vector3(w, h, d)));
         });
         if (!lair.has(cell) && n++ % 2 === 0) {   // wooden supports and a lamp
-          add(scene, box(0.2, 3.9, 0.2), '#8A6238', px - 1.7, 1.95, pz);
-          add(scene, box(0.2, 3.9, 0.2), '#8A6238', px + 1.7, 1.95, pz);
-          add(scene, box(3.6, 0.25, 0.25), '#8A6238', px, 3.75, pz);
-          add(scene, ball(0.12), '#FFB347', px, 3.45, pz);
+          add(scene, box(0.4, 7.8, 0.4), '#8A6238', px - 3.5, 3.9, pz);
+          add(scene, box(0.4, 7.8, 0.4), '#8A6238', px + 3.5, 3.9, pz);
+          add(scene, box(7.4, 0.5, 0.5), '#8A6238', px, 7.5, pz);
+          add(scene, ball(0.24), '#FFB347', px, 6.9, pz);
         }
       });
 
@@ -1294,7 +1294,7 @@
 
       // THE MONSTER (faces +z, toward the doorway)
       const beast = this.beast = new THREE.Group();
-      this.home = new THREE.Vector3(16, 0, 153);
+      this.home = new THREE.Vector3(32, 0, 112);
       beast.position.copy(this.home);
       scene.add(beast);
       add(beast, ball(1.5), '#55585C', 0, 2.2, 0).scale.set(1, 1.2, 0.85);
@@ -1337,21 +1337,29 @@
 
       // the monster creeps after you when you are in its room
       const b = this.beast.position;
-      const hunting = x > 10 && x < 22 && z > 150 && z < 162;
+      const hunting = x > 20 && x < 44 && z > 100 && z < 124;
       const goal = hunting ? new THREE.Vector3(x, 0, z) : this.home;
       const way = new THREE.Vector3(goal.x - b.x, 0, goal.z - b.z);
+      // measure your speed (ignoring teleport jumps)
+      const dt = Math.min(ms / 1000, 0.05);
+      const now = new THREE.Vector3(x, 0, z);
+      const yours = this.was && dt > 0 ? now.distanceTo(this.was) / dt : 0;
+      this.was = now;
+      if (yours < 15) this.speed = (this.speed || 0) * 0.9 + yours * 0.1;
       if (way.length() > 0.2) {
         this.beast.rotation.y = Math.atan2(way.x, way.z);
-        b.addScaledVector(way.normalize(), 0.9 * Math.min(ms / 1000, 0.05));
-        b.x = Math.max(12.5, Math.min(19.5, b.x));
-        b.z = Math.max(152, Math.min(159, b.z));
+        // matches you, but still creeps if you freeze
+        const pace = hunting ? Math.max(0.9, this.speed) : 0.9;
+        b.addScaledVector(way.normalize(), pace * dt);
+        b.x = Math.max(22, Math.min(42, b.x));
+        b.z = Math.max(102, Math.min(122, b.z));
       }
       this.beast.scale.y = 1 + Math.sin(time / 600) * 0.02;   // breathing
       if (hunting && Math.hypot(x - b.x, z - b.z) < 1.7) go(0, 200);   // caught!
     }
   });
   </script>
-  <div style="position:fixed;top:10px;left:10px;z-index:10;background:#000;color:#fff;padding:8px;font:bold 20px sans-serif">VERSION 35</div>
+  <div style="position:fixed;top:10px;left:10px;z-index:10;background:#000;color:#fff;padding:8px;font:bold 20px sans-serif">VERSION 36</div>
   <a-scene loading-screen="enabled: false" fog="type: exponential; color: #A9C9C4; density: 0.028">
 
     <!-- COLORS: change these to recolor your monkey -->
@@ -1417,7 +1425,7 @@
     <a-light type="hemisphere" color="#E8F4FF" ground-color="#4A5A30" intensity="1"></a-light>
     <a-light type="directional" intensity="0.8" position="1 3 2"></a-light>
 
-    <a-text value="VERSION 35" position="0 2.4 -3" align="center" color="#000000" width="6"></a-text>
+    <a-text value="VERSION 36" position="0 2.4 -3" align="center" color="#000000" width="6"></a-text>
 
     <!-- THE JUNGLE -->
     <a-entity jungle-map></a-entity>
